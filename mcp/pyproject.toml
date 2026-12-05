@@ -1,0 +1,24 @@
+[project]
+name = "flexing-mcp"
+version = "1.0.0"
+description = "MCP server for FLEXing's in-app iOS UI debugging bridge"
+readme = "README.md"
+license = "BSD-3-Clause"
+requires-python = ">=3.11"
+dependencies = ["mcp>=2.3,<3"]
+
+[dependency-groups]
+dev = ["pytest>=8", "ruff>=0.9"]
+
+[tool.uv]
+# Not a distribution, just a program with dependencies. `uv sync` builds the
+# venv and installs nothing of ours, so src/ is reached by path: which is also
+# how build.py reaches the bridge layer with a bare python3.
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# src/ holds plain modules rather than a package, so pytest has to be told where
+# to find them. tests/ is here too, for the fake bridge the suite imports.
+pythonpath = ["src", "tests"]
+addopts = "-q"

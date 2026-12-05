@@ -1,0 +1,83 @@
+"""One command, one short-lived socket.
+
+The wire format is one line of JSON each way: `{"id","cmd","args"}` out,
+`{"id","ok","result"|"error"}` back, newline-terminated. The bridge keeps no
+session, so there is nothing to reuse a connection for.
+"""
+
+import itertools
+import json
+import socket
+from typing import Any
+
+from config import config
+from errors import BridgeError, TransportError
+
+_ids = itertools.count(1)
+
+_CHUNK = 65536
+
+
+def call(
+    port: int,
+    cmd: str,
+    args: dict | None = None,
+    timeout: float = 15.0,
+    force_usb: bool = False,
+) -> Any:
+    """Send one command and return its `result`.
+
+    Raises BridgeError when the bridge refuses, TransportError when nothing
+    answers. `force_usb` pins the call to loopback through iproxy even in Wi-Fi
+    mode, which is what set_token needs: the bridge only accepts it from a
+    loopback peer.
+    """
+    settings = config()
+    use_wifi = settings["mode"] == "wifi" and not force_usb
+
+    if not use_wifi:
+        # Lazy, so a Wi-Fi-only session never shells out to iproxy at all.
+        from bridge.transport import ensure_transport
+
+        ensure_transport()
+
+    payload: dict = {"id": str(next(_ids)), "cmd": cmd, "args": args or {}}
+    if use_wifi and settings["token"]:
+        payload["token"] = settings["token"]
+
+    address = settings["host"] if use_wifi else "127.0.0.1"
+    reply = _send(address, port, payload, timeout)
+
+    if not reply.get("ok"):
+        raise BridgeError(
+            reply.get("error") or "the bridge refused the command", port=port, cmd=cmd
+        )
+    return reply.get("result")
+
+
+def _send(address: str, port: int, payload: dict, timeout: float) -> dict:
+    where = f"{address}:{port}"
+    line = (json.dumps(payload) + "\n").encode()
+    try:
+        with socket.create_connection((address, port), timeout=timeout) as sock:
+            sock.settimeout(timeout)
+            sock.sendall(line)
+            buffer = bytearray()
+            while b"\n" not in buffer:
+                piece = sock.recv(_CHUNK)
+                if not piece:
+                    raise TransportError(f"{where} closed without replying")
+                buffer += piece
+    except TimeoutError as exc:
+        raise TransportError(f"timed out after {timeout}s talking to {where}") from exc
+    except OSError as exc:
+        raise TransportError(f"{where}: {exc}") from exc
+
+    head = bytes(buffer).split(b"\n", 1)[0]
+    try:
+        reply = json.loads(head)
+    except ValueError as exc:
+        raise TransportError(f"unparseable reply from {where}: {exc}") from exc
+    if not isinstance(reply, dict):
+        raise TransportError(f"{where} replied with {type(reply).__name__}, not an object")
+    return reply

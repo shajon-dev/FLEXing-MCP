@@ -1,0 +1,179 @@
+"""Two phones at once: the port blocks, and telling their apps apart.
+
+No iproxy and no device here: _spawn is replaced, because what is worth
+checking is the arithmetic that decides which Mac port reaches which phone.
+"""
+
+import pytest
+
+from bridge import discovery, transport
+from config import PORT_COUNT, PORT_FIRST
+from errors import BridgeError
+
+
+class FakeProc:
+    def __init__(self) -> None:
+        self.alive = True
+
+    def poll(self) -> int | None:
+        return None if self.alive else 1
+
+    def terminate(self) -> None:
+        self.alive = False
+
+    def wait(self, timeout: float | None = None) -> int:
+        return 1
+
+    def kill(self) -> None:
+        self.alive = False
+
+
+@pytest.fixture
+def forwards(monkeypatch, tmp_path):
+    """Let a test say which devices are attached, and see what was forwarded.
+
+    The store goes to tmp_path: a test must never reach the real one, which is
+    the user's own record of which phone owns which ports.
+    """
+    attached: list[str] = []
+    started: dict[str, int] = {}
+
+    monkeypatch.setenv("FLEX_MCP_STATE", str(tmp_path / "devices.db"))
+    monkeypatch.setattr(transport, "_devices", lambda: list(attached))
+
+    def fake_spawn(udid, first):
+        started[udid] = first
+        return FakeProc()
+
+    monkeypatch.setattr(transport, "_spawn", fake_spawn)
+    transport.stop_transport()
+    yield attached, started
+    transport.stop_transport()
+
+
+def test_each_device_gets_its_own_block(forwards):
+    attached, started = forwards
+    attached[:] = ["AAA", "BBB"]
+
+    slots = transport.ensure_transport(rescan=True)
+
+    assert [slot["first"] for slot in slots] == [PORT_FIRST, PORT_FIRST + PORT_COUNT]
+    assert started == {"AAA": PORT_FIRST, "BBB": PORT_FIRST + PORT_COUNT}
+    assert [slot["udid"] for slot in slots] == ["AAA", "BBB"]
+
+
+def test_a_device_keeps_its_block_when_the_other_is_unplugged(forwards):
+    attached, started = forwards
+    attached[:] = ["AAA", "BBB"]
+    transport.ensure_transport(rescan=True)
+    started.clear()
+
+    attached.remove("AAA")
+    slots = transport.ensure_transport(rescan=True)
+
+    # The whole point of the store: a port an agent was handed stays that
+    # phone's port. BBB does not slide down into the block AAA vacated, and its
+    # forward is not torn down and respawned.
+    assert slots == [{"udid": "BBB", "first": PORT_FIRST + PORT_COUNT, "error": None}]
+    assert started == {}
+
+
+def test_a_block_survives_a_restart(forwards):
+    attached, started = forwards
+    attached[:] = ["AAA", "BBB"]
+    transport.ensure_transport(rescan=True)
+
+    # A fresh process: no children, no cached slots, only the store.
+    transport.stop_transport()
+    started.clear()
+    attached[:] = ["BBB"]
+
+    assert transport.ensure_transport(rescan=True)[0]["first"] == PORT_FIRST + PORT_COUNT
+    assert started == {"BBB": PORT_FIRST + PORT_COUNT}
+
+
+def test_a_pinned_device_always_takes_the_first_block(forwards, monkeypatch):
+    """build.py pins one device and reports that range."""
+    attached, _ = forwards
+    attached[:] = ["AAA", "BBB"]
+    transport.ensure_transport(rescan=True)
+
+    transport.stop_transport()
+    monkeypatch.setattr(transport, "config", lambda: {"mode": "usb", "udid": "BBB"})
+    attached[:] = ["BBB"]
+
+    assert transport.ensure_transport(rescan=True)[0]["first"] == PORT_FIRST
+
+
+def test_one_phone_failing_leaves_the_other_working(forwards, monkeypatch):
+    from errors import TransportError
+
+    attached, _ = forwards
+    attached[:] = ["AAA", "BBB"]
+
+    def half_broken(udid, first):
+        if udid == "AAA":
+            raise TransportError("iproxy did not start listening on 47300")
+        return FakeProc()
+
+    monkeypatch.setattr(transport, "_spawn", half_broken)
+    slots = transport.ensure_transport(rescan=True)
+
+    assert slots[0]["error"] and slots[1]["error"] is None
+
+
+def test_scan_covers_every_block(forwards):
+    attached, _ = forwards
+    attached[:] = ["AAA", "BBB"]
+    transport.ensure_transport(rescan=True)
+
+    assert discovery.scanned() == f"{PORT_FIRST}-{PORT_FIRST + 2 * PORT_COUNT - 1}"
+    assert [d["udid"] for d in discovery.devices()] == ["AAA", "BBB"]
+
+
+def _two_phones(monkeypatch, bundle="com.test.app"):
+    apps = [
+        {"port": PORT_FIRST, "udid": "AAA", "bundleIdentifier": bundle, "hardware": "iPhone12,8"},
+        {
+            "port": PORT_FIRST + PORT_COUNT,
+            "udid": "BBB",
+            "bundleIdentifier": bundle,
+            "hardware": "iPhone17,2",
+        },
+    ]
+    monkeypatch.setattr(discovery, "discover", lambda fresh=False: apps)
+    return apps
+
+
+def test_the_same_app_on_two_phones_is_resolved_by_port(monkeypatch):
+    apps = _two_phones(monkeypatch)
+    assert discovery.resolve(str(PORT_FIRST + PORT_COUNT)) is apps[1]
+
+
+def test_a_udid_picks_one_phone(monkeypatch):
+    apps = _two_phones(monkeypatch)
+    assert discovery.resolve("BBB") is apps[1]
+
+
+def test_an_ambiguous_bundle_id_names_both_rather_than_guessing(monkeypatch):
+    _two_phones(monkeypatch)
+    with pytest.raises(BridgeError) as caught:
+        discovery.resolve("com.test.app")
+    message = caught.value.message
+    assert "matches 2 apps" in message
+    assert "iPhone12,8" in message and "iPhone17,2" in message
+
+
+def test_idevice_id_is_found_beside_iproxy(tmp_path, monkeypatch):
+    """A client launched from Finder has no shell PATH, only the iproxy path."""
+    fake = tmp_path / "idevice_id"
+    fake.write_text("#!/bin/sh\necho AAA\necho BBB\n")
+    fake.chmod(0o755)
+    (tmp_path / "iproxy").write_text("")
+
+    monkeypatch.setattr(transport.shutil, "which", lambda name: None)
+    monkeypatch.setattr(
+        transport, "config", lambda: {"udid": None, "iproxy_path": str(tmp_path / "iproxy")}
+    )
+
+    assert transport._devices() == ["AAA", "BBB"]

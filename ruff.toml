@@ -1,0 +1,33 @@
+# One ruff config for every Python in the repo: build.py at the root and the MCP
+# server under mcp/. Kept here rather than in mcp/pyproject.toml so build.py is
+# held to the same rules, and so there is only one copy of them.
+
+line-length = 100
+target-version = "py311"
+extend-exclude = [".theos", "libflex/FLEX", "libreflex/Reflex", "tmp"]
+
+# Which directories make a module first-party. The server's modules sit directly
+# on these paths rather than under a package, so without this ruff sorts
+# `config` and `tools` in with the third-party imports.
+src = ["mcp/src", "mcp/tests", "."]
+
+[lint]
+select = [
+    "E",    # pycodestyle
+    "F",    # pyflakes
+    "I",    # import order
+    "UP",   # outdated idioms
+    "B",    # bugbear: the mutable-default and except-blind traps
+    "SIM",  # needless complexity
+    "RUF",  # ruff's own
+]
+
+[lint.per-file-ignores]
+# build.py predates the port and reads as one script: %-formatting throughout,
+# and a path inserted before the imports that follow it.
+"build.py" = ["UP031", "E402"]
+
+[format]
+# build.py is hand-wrapped and the formatter would rewrite 175 of its lines for
+# no behaviour change, which buries real diffs. It is still linted.
+exclude = ["build.py"]
