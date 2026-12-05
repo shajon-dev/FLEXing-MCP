@@ -1,0 +1,55 @@
+//
+//  FLEXBridge.h
+//  libflex
+//
+//  A line-delimited JSON command socket that exposes FLEX's introspection to
+//  an MCP server running on a paired Mac. Loopback peers (so: usbmuxd/iproxy)
+//  are trusted; anything else needs the token set via `set_token`.
+//
+
+#import <Foundation/Foundation.h>
+
+/// First port tried; the bridge walks up the range until one binds, so several
+/// apps can each host a bridge at once.
+#define FLEXBridgePortFirst 47300
+#define FLEXBridgePortCount 16
+
+NS_ASSUME_NONNULL_BEGIN
+
+/// Handlers run on the main queue. Return a JSON-safe object, or nil plus *error.
+typedef id _Nullable (^FLEXBridgeHandler)(NSDictionary *args, NSError *__autoreleasing _Nullable *error);
+
+@interface FLEXBridge : NSObject
+
+@property (nonatomic, readonly, class) FLEXBridge *sharedBridge;
+
+/// The bound port, or 0 if nothing bound.
+@property (nonatomic, readonly) uint16_t port;
+/// Non-loopback clients must present this. Nil means loopback-only.
+@property (nonatomic, readonly, copy, nullable) NSString *token;
+
+/// Binds the first free port in the range. Idempotent.
+- (void)start;
+
+/// Sets and persists the token that unlocks non-loopback (Wi-Fi) access.
+/// Pass nil to lock it back down.
+- (void)setRemoteToken:(nullable NSString *)token;
+
+- (void)registerCommand:(NSString *)name handler:(FLEXBridgeHandler)handler;
+- (nullable FLEXBridgeHandler)handlerForCommand:(NSString *)name;
+@property (nonatomic, readonly) NSArray<NSString *> *commandNames;
+
+@end
+
+/// Defined in FLEXBridgeCommands.m
+void FLEXBridgeRegisterCommands(FLEXBridge *bridge);
+
+/// Shared helpers, used by the command file.
+NSError *FLEXBridgeError(NSString *format, ...) NS_FORMAT_FUNCTION(1, 2);
+
+/// Which command is running, so the on-device preview can caption itself with
+/// it. Set by the bridge just before a handler runs; handlers are serial on the
+/// main queue, so one value is enough.
+void FLEXBridgeNoteCommand(NSString *_Nullable name);
+
+NS_ASSUME_NONNULL_END

@@ -9,6 +9,7 @@
 #import "libFLEX.h"
 #import "FLEXWindow.h"
 #import "FLEXManager.h"
+#import "FLEXBridge.h"
 
 id FLXGetManager() {
 	return [FLEXManager sharedManager];
@@ -20,4 +21,12 @@ SEL FLXRevealSEL() {
 
 Class FLXWindowClass() {
 	return [FLEXWindow class];
+}
+
+// The MCP bridge listens as soon as FLEX is loaded, so an agent can attach
+// without anyone touching the device first. Loopback-only until `set_token`.
+%ctor {
+	if (!getenv("FLEX_BRIDGE_DISABLE")) {
+		[FLEXBridge.sharedBridge start];
+	}
 }
