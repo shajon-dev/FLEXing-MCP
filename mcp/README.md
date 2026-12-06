@@ -91,7 +91,7 @@ uv run pytest    # drives the server against a fake bridge; no device needed
 ../build.py --install-mcp
 
 # or by hand, for Claude Code only:
-claude mcp add flex-ui -- uv run --directory /Users/shajon/All-Projects/GitHub-Projects/FLEXing-MCP/mcp python src/main.py
+claude mcp add flex-ui -- uv run --directory /path/to/FLEXing-MCP/mcp python src/main.py
 ```
 
 `uv run` resolves the venv itself, so the client needs no activated environment
