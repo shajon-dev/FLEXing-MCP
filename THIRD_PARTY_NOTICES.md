@@ -1,61 +1,47 @@
 # 📜 Third-Party Notices
 
-## Provenance
+Everything in this project that someone else wrote. Our own licences are in
+[`LICENSE-BSD`](LICENSE-BSD) and [`LICENSE-GPL`](LICENSE-GPL).
 
-This project is a fork of **[FLEXing](https://github.com/FLEXTool/FLEXing)** by Tanner
-Bennett, which opens **[FLEX](https://github.com/FLEXTool/FLEX)** in any app. The
-overwhelming majority of the code here is theirs.
+## 🧬 What this is a fork of
 
-What this fork adds is **FLEXBridge**, a JSON command socket inside the dylib, and an
-MCP server that drives it. Those live in files of their own, prefixed `FLEXBridge`, and
-are under the same BSD 3-clause licence as the code they sit beside.
+| Repository | Role |
+|---|---|
+| [NSExceptional/FLEXing](https://github.com/NSExceptional/FLEXing) | The original, by Tanner Bennett |
+| [PoomSmart/FLEXing](https://github.com/PoomSmart/FLEXing) | The maintained fork we forked from |
 
-## Shipped in `libFLEX.dylib`
+Most of the tweak is their code. This fork adds `libflex/FLEXBridge*` and `mcp/`.
 
-| Component | Copyright | Licence | Notice |
+## 📦 Compiled into `libFLEX.dylib`
+
+> [!IMPORTANT]
+> Not ours to relicense. These notices travel with anything built here.
+
+| Component | Repository | Copyright | Licence | Notice |
+|---|---|---|---|---|
+| FLEX | [FLEXTool/FLEX](https://github.com/FLEXTool/FLEX), originally [Flipboard/FLEX](https://github.com/Flipboard/FLEX) | 2014-2016 Flipboard | BSD 3-clause | [`FLEX_LICENSE`](Licenses/FLEX_LICENSE) |
+| FLEXing | [NSExceptional/FLEXing](https://github.com/NSExceptional/FLEXing) | 2016 Tanner Bennett | BSD 3-clause | [`FLEXing_LICENSE`](Licenses/FLEXing_LICENSE) |
+| FMDB | [ccgus/fmdb](https://github.com/ccgus/fmdb) | 2008-2014 Flying Meat Inc. | MIT | [`DatabaseBrowser_LICENSE`](Licenses/DatabaseBrowser_LICENSE) |
+| PonyDebugger | [square/PonyDebugger](https://github.com/square/PonyDebugger) | 2012 Square Inc. | Apache 2.0 | [`PonyDebugger_LICENSE`](Licenses/PonyDebugger_LICENSE) |
+
+FLEX is the git submodule `libflex/FLEX`, pinned to a commit and never edited here.
+FMDB and PonyDebugger arrive inside FLEX, under
+`Classes/GlobalStateExplorers/DatabaseBrowser/` and `Classes/Network/PonyDebugger/`;
+this project did not add them, and `libflex/Makefile` compiles their sources along with
+the rest of FLEX. The texts in [`Licenses/`](Licenses) are verbatim.
+
+## 🐍 Used by the MCP server
+
+| Package | Repository | Copyright | Licence |
 |---|---|---|---|
-| FLEX | 2014-2016 Flipboard | BSD 3-clause | [`Licenses/FLEX_LICENSE`](Licenses/FLEX_LICENSE) |
-| FLEXing | 2016 Tanner Bennett | BSD 3-clause | [`Licenses/FLEXing_LICENSE`](Licenses/FLEXing_LICENSE) |
-| FMDB, via FLEX's database browser | 2008-2014 Flying Meat Inc. | MIT | [`Licenses/DatabaseBrowser_LICENSE`](Licenses/DatabaseBrowser_LICENSE) |
-| PonyDebugger, via FLEX's network observer | 2012 Square Inc. | Apache 2.0 | [`Licenses/PonyDebugger_LICENSE`](Licenses/PonyDebugger_LICENSE) |
+| `mcp` | [modelcontextprotocol/python-sdk](https://github.com/modelcontextprotocol/python-sdk) | 2024 Anthropic, PBC | MIT |
 
-FLEX is vendored as the git submodule `libflex/FLEX`, pinned to a commit and never
-edited here. FMDB and PonyDebugger are inside FLEX itself, not added by this project.
+The server's only runtime dependency, fetched by `uv sync` rather than vendored, and
+pinned in [`mcp/uv.lock`](mcp/uv.lock). `pytest` and `ruff` are development-only and
+ship in nothing.
 
-## Not shipped
+## 🛠️ Used to build, never redistributed
 
-| Component | Copyright | Licence | Note |
-|---|---|---|---|
-| Reflex | 2014-2016 Flipboard | BSD 3-clause | Submodule `libreflex/Reflex`. A separate subproject; nothing here depends on it and it is not in any package this repository builds. |
-
-## MCP server dependency
-
-| Package | Licence | Why |
-|---|---|---|
-| [`mcp`](https://pypi.org/project/mcp/) | MIT | The official Model Context Protocol SDK. The server's only runtime dependency, deliberately: every extra one is a new install step for whoever uses this. |
-
-Exact resolved versions are pinned in [`mcp/uv.lock`](mcp/uv.lock), which is committed
-so a clone resolves to the versions this was tested against.
-
-`pytest` and `ruff` are development-only and are not part of any build output.
-
-## Build tooling
-
-Used to produce a package, not redistributed with it: [Theos](https://theos.dev),
-[libimobiledevice](https://libimobiledevice.org), and
-[uv](https://docs.astral.sh/uv/).
-
-## Attribution in the package
-
-`control` carries this fork's own `Package:` (`dev.shajon.flexing`), `Name:`,
-`Maintainer:` and `Author:`: the last crediting Tanner Bennett for FLEXing and FLEX,
-and naming FLEXBridge separately, so a fork is never mistaken for the original.
-Upstream's `Depiction:` URLs were removed rather than inherited: they describe someone
-else's package.
-
-`.github/FUNDING.yml` still points upstream. That is deliberate.
-
-## Corrections
-
-If an attribution here is wrong or incomplete, open an issue. Getting this right
-matters more than getting it quickly.
+[Theos](https://github.com/theos/theos) ·
+[libimobiledevice](https://github.com/libimobiledevice/libimobiledevice) ·
+[uv](https://github.com/astral-sh/uv)

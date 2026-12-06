@@ -3,7 +3,7 @@ name = "flexing-mcp"
 version = "1.0.0"
 description = "MCP server for FLEXing's in-app iOS UI debugging bridge"
 readme = "README.md"
-license = "BSD-3-Clause"
+license = "GPL-3.0-or-later"
 requires-python = ">=3.11"
 dependencies = ["mcp>=2.3,<3"]
 

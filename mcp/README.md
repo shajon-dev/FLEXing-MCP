@@ -1,5 +1,8 @@
 # FLEXing MCP
 
+GPL v3 or later; see [`../LICENSE-GPL`](../LICENSE-GPL). The tweak this drives is
+BSD 3-clause, and [`../THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md) says why.
+
 Drives [FLEX](https://github.com/FLEXTool/FLEX) from Claude Code (or any MCP client), so an
 agent can read a running iOS app's view tree, its live object graph and its network traffic,
 and change them while the app runs.

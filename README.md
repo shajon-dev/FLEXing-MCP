@@ -7,7 +7,8 @@
   </p>
 
   <p>
-    <a href="THIRD_PARTY_NOTICES.md"><img alt="License" src="https://img.shields.io/badge/License-BSD--3--Clause-blue.svg?style=flat-square"></a>
+    <a href="LICENSE-BSD"><img alt="Tweak license" src="https://img.shields.io/badge/Tweak-BSD--3--Clause-blue.svg?style=flat-square"></a>
+    <a href="LICENSE-GPL"><img alt="Server license" src="https://img.shields.io/badge/MCP%20server-GPL--3.0-blue.svg?style=flat-square"></a>
     <img alt="Platform" src="https://img.shields.io/badge/Platform-iOS%2015.0%2B-lightgrey.svg?style=flat-square">
     <img alt="Python" src="https://img.shields.io/badge/Python-3.11%2B-3776ab.svg?style=flat-square">
     <img alt="MCP tools" src="https://img.shields.io/badge/MCP%20tools-27-success.svg?style=flat-square">
@@ -221,9 +222,16 @@ Read **[SECURITY.md](SECURITY.md)** for the threat model, what is stored and whe
 
 ## ⚖️ License
 
-BSD 3-clause, the same as FLEX and FLEXing themselves. FLEX is by Flipboard and Tanner Bennett; FLEXing is by Tanner Bennett, and this is a fork of it: the overwhelming majority of this code is theirs.
+Two licences, one per half, and every source file says which with an `SPDX-License-Identifier` line:
 
-Provenance, attributions and upstream notices are documented in **[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)**, with the licence texts in **[`Licenses/`](Licenses)**.
+| Covers | Licence |
+|---|---|
+| The tweak: `libflex/`, `Tweak.xm`, `SpringBoard.xm` | **[BSD 3-clause](LICENSE-BSD)** |
+| The MCP server: `mcp/`, and `build.py` | **[GPL v3 or later](LICENSE-GPL)** |
+
+The tweak matches upstream so merging stays straightforward; the server is new work that stands on its own. FLEX is by Flipboard and Tanner Bennett, FLEXing is by Tanner Bennett, and this is a fork of it: the overwhelming majority of the tweak is their code.
+
+Why it is split that way, the provenance, and the upstream notices are in **[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)**, with the original texts kept in **[`Licenses/`](Licenses)**.
 
 ---
 <p align="center">
