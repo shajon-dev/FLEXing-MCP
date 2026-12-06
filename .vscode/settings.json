@@ -16,9 +16,7 @@
     "**/.git": true,
     "**/.theos": true,
     "**/*.xcodeproj": true,
-    "**/*.xcworkspace": true,
-    "**/LICENSE": true,
-    "Licenses": true
+    "**/*.xcworkspace": true
   },
   "search.exclude": {
     "**/.theos": true,
