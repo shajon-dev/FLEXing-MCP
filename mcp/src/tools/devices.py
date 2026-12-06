@@ -24,10 +24,15 @@ def register(mcp: MCPServer) -> None:
     def list_apps(
         rescan: Annotated[
             bool | None,
-            Field(description="Ignore the 3s cache. Use after relaunching an app."),
+            Field(
+                description=(
+                    "Ignore the 3s cache. Use after relaunching or reinstalling an "
+                    "app, either of which can change its port."
+                )
+            ),
         ] = None,
     ) -> Reply:
-        """List every app with a FLEX bridge open, across all attached devices, with bundle id, port, UDID, hardware model and iOS version. Start here: every other tool's `app` argument takes one of these, and may be omitted when only one app is listed. Each device gets its own block of 16 ports, so the same app on two phones appears twice, once per port."""  # noqa: E501
+        """List every app with a FLEX bridge open, across all attached devices, with bundle id, port, UDID, hardware model and iOS version. Start here: every other tool's `app` argument takes one of these, and may be omitted when only one app is listed. Each device gets its own block of 16 ports, so the same app on two phones appears twice, once per port. A port belongs to a launch, not to an app: the bridge takes the first free one from 47300 each time it binds, so reinstalling an IPA or reopening the app can move it. Call this again after either, rather than reusing a port."""  # noqa: E501
         if rescan:
             forget()
         apps = discover(fresh=True)

@@ -19,7 +19,11 @@ App = Annotated[
         description=(
             "Which app to act on: a bundle id (or part of one), an app name, a "
             "device UDID, or a port. Omit when only one app has a bridge open. "
-            "With the same app on two devices only the port tells them apart."
+            "With the same app on two devices only the port tells them apart. "
+            "Prefer a bundle id: a port is not stable, because the app takes the "
+            "first free one from 47300 at every launch, so reinstalling or "
+            "reopening it can move it. Never reuse a port from an earlier reply; "
+            "call list_apps again."
         )
     ),
 ]
