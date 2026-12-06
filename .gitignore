@@ -1,9 +1,37 @@
+# macOS
+.DS_Store
 ._*
-*.deb
-.debmake
+
+# theos build output
 _
 obj
 .theos
-.DS_Store
-/FLEX.xcworkspace
+.debmake
+*.deb
 packages/
+*.dSYM/
+
+# Xcode
+/FLEX.xcworkspace
+
+# python (mcp/). uv.lock is NOT here on purpose: it is what makes a clone
+# resolve to the same versions this was tested against.
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# local test material: IPAs to inject into, and the signed output
+tmp/
+*.ipa
+
+# editor index: `make compile-commands` writes .clangd, and every path in it is
+# absolute to the theos install that generated it, so it is per-machine
+.clangd
+.cache/
+compile_commands.json
+
+# .agents/ is deliberately absent from this file: it is the reference tree
+# behind AGENTS.md, and docs that are not committed are gone at the next clone.

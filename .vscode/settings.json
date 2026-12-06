@@ -1,13 +1,56 @@
 {
-    "files.exclude": {
-        ".vscode": true,
-        "*.plist": true,
-        "**/.git*": true,
-        "**/.theos": true,
-        "**/.travis.yml": true,
-        "**/*.xcodeproj": true,
-        "**/*.xcworkspace": true,
-        "**/LICENSE": true,
-        "Licenses": true
-    }
+  // Logos sources. VS Code ships no grammar for .xm or .x, so without this they
+  // get no highlighting at all. Objective-C is the closest fit; %hook and %orig
+  // will still look odd, which is expected - logos.pl rewrites them before any
+  // compiler sees the file.
+  "files.associations": {
+    "*.xm": "objective-c",
+    "*.x": "objective-c",
+    "*.xi": "objective-c",
+    "*.xmi": "objective-cpp"
+  },
+  "files.exclude": {
+    "*.plist": true,
+    // .git itself, not .git*: that pattern also hid .gitignore, .gitmodules and
+    // .github, which are files anyone working here needs to see.
+    "**/.git": true,
+    "**/.theos": true,
+    "**/*.xcodeproj": true,
+    "**/*.xcworkspace": true,
+    "**/LICENSE": true,
+    "Licenses": true
+  },
+  "search.exclude": {
+    "**/.theos": true,
+    "**/packages": true,
+    "**/node_modules": true,
+    "libflex/FLEX": true,
+    "libreflex/Reflex": true
+  },
+  // Where the MCP server's modules live. They are plain modules on a path, not
+  // an installed package, so pytest is told the same thing by `pythonpath` in
+  // mcp/pyproject.toml. Without this the editor cannot resolve `from config
+  // import ...` or `from fake_bridge import ...` and reports every one of them
+  // as an error - and the tempting fix, making them relative, breaks the real
+  // run: there is no __init__.py, so a relative import has no parent package.
+  "python.analysis.extraPaths": [
+    "mcp/src",
+    "mcp/tests"
+  ],
+  // clangd reads .clangd from the workspace root; `make compile-commands`
+  // writes it.
+  "clangd.arguments": [
+    "--header-insertion=never",
+    "--background-index"
+  ],
+  // Running clangd and the Microsoft C/C++ extension together produces two sets
+  // of duplicate, often contradictory diagnostics. Pick one.
+  "C_Cpp.intelliSenseEngine": "disabled",
+  "files.trimTrailingWhitespace": true,
+  "files.insertFinalNewline": true,
+  // Never auto-format Logos sources: clang-format inserts a space after "%",
+  // which breaks the build.
+  "editor.formatOnSave": false,
+  "editor.formatOnPaste": false,
+  "editor.formatOnType": false
 }

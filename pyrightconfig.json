@@ -1,0 +1,21 @@
+{
+  "//": "The MCP server's modules are plain modules on a path, not an installed package:",
+  "//1": "build.py reaches them with a bare python3 and no venv, and pytest is told the same",
+  "//2": "by `pythonpath` in mcp/pyproject.toml. A checker knows neither, so without these",
+  "//3": "paths it marks every `from config import ...` unresolved. Do NOT fix that by making",
+  "//4": "the imports relative: there is no __init__.py, so they fail at run time.",
+  "extraPaths": ["mcp/src", "mcp/tests"],
+  "include": ["build.py", "mcp/src", "mcp/tests"],
+  "exclude": [
+    "**/.venv",
+    "**/__pycache__",
+    ".theos",
+    "libflex/FLEX",
+    "libreflex/Reflex",
+    "packages",
+    "tmp"
+  ],
+  "pythonVersion": "3.11",
+  "venvPath": "mcp",
+  "venv": ".venv"
+}
