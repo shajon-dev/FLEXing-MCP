@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Documentation
+    url: https://github.com/shajon-dev/FLEXing-MCP#readme
+    about: Installing the tweak and the MCP server, and driving several devices.
+  - name: Tools and limits
+    url: https://github.com/shajon-dev/FLEXing-MCP/blob/main/mcp/README.md
+    about: Every tool, the transport, and what a reply cannot tell you.
+  - name: Report a vulnerability
+    url: https://github.com/shajon-dev/FLEXing-MCP/security/advisories/new
+    about: Privately, not as an issue. The bridge has full access to the app it runs in.

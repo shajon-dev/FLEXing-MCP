@@ -1,0 +1,30 @@
+name: Feature Request
+description: Suggest a command, a tool, or a change to how one behaves
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: side
+    attributes:
+      label: Which side
+      description: >
+        A new capability usually needs both: a command in the app, and a tool that
+        calls it. Pick the one you care about if you are not sure.
+      options:
+        - A bridge command (new data from inside the app)
+        - An MCP tool (new way to ask for data the bridge already has)
+        - Both
+        - Something else
+    validations:
+      required: true
+
+  - type: textarea
+    id: feature_description
+    attributes:
+      label: Feature Description
+      description: >
+        What you want to answer or do, and why the existing tools cannot. What it
+        should cost to call matters too: a tool that walks the heap is not free.
+      placeholder: Describe your idea or feature request clearly...
+    validations:
+      required: true

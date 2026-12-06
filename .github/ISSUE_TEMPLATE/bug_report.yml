@@ -1,0 +1,76 @@
+name: Bug Report
+description: Something in the tweak, the MCP server or the build does not work
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Fill this out as accurately as you can. The `list_apps` output at the bottom
+        answers most of these questions on its own, so please include it.
+
+  - type: checkboxes
+    id: checklist
+    attributes:
+      label: Checklist
+      options:
+        - label: I confirmed there are no duplicate issues reported.
+          required: true
+        - label: I am on the latest commit of this repository.
+          required: true
+        - label: The app I am debugging was in the **foreground** with the screen on.
+          required: true
+        - label: This is not a security vulnerability (those go to a private advisory).
+          required: true
+
+  - type: dropdown
+    id: part
+    attributes:
+      label: Which part
+      options:
+        - The bridge inside the app (a command returns the wrong thing, or the app crashes)
+        - The MCP server on the Mac (a tool errors, or no app is found)
+        - build.py or the Makefile
+        - Not sure
+    validations:
+      required: true
+
+  - type: input
+    id: install_type
+    attributes:
+      label: How the tweak was installed
+      placeholder: "e.g. rootless deb on a jailbreak, dylibs injected into an IPA, simulator"
+    validations:
+      required: true
+
+  - type: input
+    id: device
+    attributes:
+      label: Device and iOS version
+      placeholder: "e.g. iPhone 16 Pro Max (iPhone17,2), iOS 27.2.1"
+    validations:
+      required: true
+
+  - type: input
+    id: client
+    attributes:
+      label: MCP client
+      placeholder: "e.g. Claude Code, Claude Desktop, or none (driven over stdio directly)"
+    validations:
+      required: true
+
+  - type: input
+    id: tool
+    attributes:
+      label: Tool or command
+      description: Which one, and the arguments you passed.
+      placeholder: 'e.g. find_views { class: "UILabel", limit: 5 }'
+
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened
+      description: What you expected, and what you got instead.
+      placeholder: Describe what happened...
+    validations:
+      required: true
