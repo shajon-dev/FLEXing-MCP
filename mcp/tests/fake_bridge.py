@@ -9,6 +9,7 @@ fits no way at all.
 """
 
 import json
+import socket
 import socketserver
 import threading
 
@@ -86,6 +87,23 @@ REPLIES: dict[str, object] = {
 class FakeBridge:
     """Run it as a context manager; `seen_token` is what the last request carried."""
 
+    def _refuse_to_share_the_port(self) -> None:
+        """A live flex-ui server leaves iproxy listening on *:47300 over IPv6,
+        and this fake binds 127.0.0.1 over IPv4. Both succeed, iproxy wins the
+        traffic, and the suite then talks to a real phone while reporting a
+        dozen unrelated failures. Refuse instead of answering a question nobody
+        asked."""
+        try:
+            with socket.create_connection(("127.0.0.1", self.port), timeout=0.5):
+                pass
+        except OSError:
+            return
+        raise AssertionError(
+            f"something already answers on 127.0.0.1:{self.port}, so this fake "
+            "cannot be the thing under test. A running flex-ui server's iproxy "
+            "is the usual cause: `pkill -f iproxy`, then run the tests again."
+        )
+
     def __init__(self, port: int = PORT_FIRST):
         self.port = port
         self.seen_token: str | None = None
@@ -95,6 +113,7 @@ class FakeBridge:
         self._server: socketserver.TCPServer | None = None
 
     def __enter__(self) -> "FakeBridge":
+        self._refuse_to_share_the_port()
         owner = self
 
         class Handler(socketserver.StreamRequestHandler):
