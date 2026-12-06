@@ -13,8 +13,8 @@ the app and one on the Mac.
   tree, the ObjC runtime and the heap.
 - `libflex/FLEXBridgePreview.{h,m}` the on-device overlay that outlines a
   selected view.
-- `libflex/FLEX/` and `libreflex/Reflex/` are **git submodules**. Pins, not our
-  code: never edit a file inside them.
+- `libflex/FLEX/` is a **git submodule**. A pin, not our code: never edit a file
+  inside it.
 - `Tweak.xm`, `SpringBoard.xm`, `Interfaces.h` the gesture tweak that opens
   FLEX.
 

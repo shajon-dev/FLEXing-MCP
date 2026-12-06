@@ -176,7 +176,6 @@ Wi-Fi needs a token, because otherwise anyone on that network could read and wri
 │   ├── FLEXBridgePreview.{h,m}   # The on-device overlay that outlines a selected view
 │   ├── libFLEX.x                 # A %ctor that starts the bridge
 │   └── FLEX                      # Upstream submodule, a pin, never edited here
-├── libreflex/Reflex              # Upstream submodule, a pin, never edited here
 ├── mcp                           # The MCP server on the Mac
 │   ├── src
 │   │   ├── main.py               # Entry point: build the server, register, run stdio

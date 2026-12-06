@@ -22,8 +22,7 @@
     "**/.theos": true,
     "**/packages": true,
     "**/node_modules": true,
-    "libflex/FLEX": true,
-    "libreflex/Reflex": true
+    "libflex/FLEX": true
   },
   // Where the MCP server's modules live. They are plain modules on a path, not
   // an installed package, so pytest is told the same thing by `pythonpath` in

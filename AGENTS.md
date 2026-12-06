@@ -75,8 +75,7 @@ there rather than here.
   matching upstream; `mcp/` and `build.py` are GPL v3 or later. Put an
   `SPDX-License-Identifier` line at the top of every file you add, and do not
   move code across that line without saying so.
-- Never edit a file inside `libflex/FLEX/` or `libreflex/Reflex/`. They are
-  submodule pins, not our code.
+- Never edit a file inside `libflex/FLEX/`. It is a submodule pin, not our code.
 - Private FLEX API is reached through a category in `FLEXBridgeCommands.m`, not
   by patching the submodule. Declare only the selectors actually used, and
   guard each one: a pin can move.

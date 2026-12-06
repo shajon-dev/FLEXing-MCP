@@ -16,7 +16,6 @@ project-excludes = [
     "**/__pycache__",
     ".theos",
     "libflex/FLEX",
-    "libreflex/Reflex",
     "packages",
     "tmp",
 ]

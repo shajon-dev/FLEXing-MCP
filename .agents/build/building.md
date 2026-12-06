@@ -64,11 +64,15 @@ to guess when it cannot ask.
 It reaches the bridge through `mcp/src` rather than carrying its own copy of the
 protocol, which is why that layer is standard library only.
 
-## libreflex
+## Swift reflection, and the libreflex that is no longer here
 
-`make -C libreflex` **does not currently compile**, and nothing here depends on
-it: neither `make` nor `build.py` builds it. Its Echo package wants
-`__ptrauth_strip_asda`, which the current Swift toolchain does not provide. The
-pin is upstream's latest, which fixed four of that build's five errors, and
-`Reflex_XCODEFLAGS` overrides the project's iOS 13 floor because Xcode 27
-refuses anything below 15.
+`Tweak.xm` still `dlopen`s `libreflex.dylib` when it finds one beside
+`libFLEX.dylib`, which is how FLEX gets Swift reflection. **Leave that in.** It is
+guarded by `fileExistsAtPath`, so it costs nothing when the file is absent, and
+anyone who installs libReflex separately still gets the feature.
+
+What was removed is the `libreflex/` source tree, inherited from upstream and
+never built here: it was not in `SUBPROJECTS`, nothing referenced it, and it did
+not compile anyway because its Echo package wants `__ptrauth_strip_asda`, a Swift
+builtin the current toolchain does not provide. If it is ever wanted back, take
+it from upstream rather than from this history.

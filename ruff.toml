@@ -4,7 +4,7 @@
 
 line-length = 100
 target-version = "py311"
-extend-exclude = [".theos", "libflex/FLEX", "libreflex/Reflex", "tmp"]
+extend-exclude = [".theos", "libflex/FLEX", "tmp"]
 
 # Which directories make a module first-party. The server's modules sit directly
 # on these paths rather than under a package, so without this ruff sorts
