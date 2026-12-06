@@ -184,8 +184,8 @@ Wi-Fi needs a token, because otherwise anyone on that network could read and wri
 │   │   ├── store.py              # Which phone owns which port block, kept between runs
 │   │   ├── format.py             # Reply shaping and the size ceiling
 │   │   ├── params.py             # The shared parameter vocabulary every tool draws on
-│   │   ├── bridge                # discovery (the port scan), client (the socket), transport (iproxy)
-│   │   └── tools                 # The 27 MCP tools, grouped by area; __init__.py is the registry
+│   │   ├── bridge/               # discovery (the port scan), client (the socket), transport (iproxy)
+│   │   └── tools/                # The 27 MCP tools, grouped by area; __init__.py is the registry
 │   └── tests                     # Registry contracts, the layering rule, two-device port
 │                                 # arithmetic, and the whole server over real stdio
 ├── build.py                      # The one build-and-verify loop
