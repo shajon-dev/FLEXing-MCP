@@ -14,7 +14,7 @@ from typing import Annotated, Literal
 from pydantic import Field
 
 App = Annotated[
-    str | None,
+    str | int | None,
     Field(
         description=(
             "Which app to act on: a bundle id (or part of one), an app name, a "
@@ -23,7 +23,7 @@ App = Annotated[
             "Prefer a bundle id: a port is not stable, because the app takes the "
             "first free one from 47300 at every launch, so reinstalling or "
             "reopening it can move it. Never reuse a port from an earlier reply; "
-            "call list_apps again."
+            "call list_apps again. A port may be given as a number or a string."
         )
     ),
 ]

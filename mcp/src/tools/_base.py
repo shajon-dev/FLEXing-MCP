@@ -26,7 +26,7 @@ F = TypeVar("F", bound=Callable)
 
 
 def ask(
-    app: str | None,
+    app: str | int | None,
     cmd: str,
     timeout: float = 15.0,
     force_usb: bool = False,

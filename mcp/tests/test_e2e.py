@@ -8,6 +8,7 @@ exact size it is because that is what broke once; see the comments.
 
 import json
 
+from config import PORT_FIRST
 from conftest import TOKEN, StdioClient
 from fake_bridge import FakeBridge
 
@@ -158,3 +159,11 @@ def test_reserved_word_arguments_reach_the_bridge_unrenamed(
     is the check that catches the alias form which breaks the call."""
     client.call("find_views", {"class": "UIButton"})
     assert bridge.seen_args["find_views"] == {"class": "UIButton"}
+
+
+def test_a_port_works_as_a_number_not_only_a_string(client: StdioClient) -> None:
+    """A client coerces "47300" to 47300 before it reaches the server, so a port
+    is useless as a selector unless the schema takes an int. That made two
+    devices running one bundle id a dead end."""
+    found = StdioClient.payload(client.call("app_info", {"app": PORT_FIRST}))
+    assert found["bundleIdentifier"] == "com.test.app"

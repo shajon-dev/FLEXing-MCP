@@ -115,7 +115,7 @@ def _nothing_found() -> BridgeError:
     )
 
 
-def resolve(hint: str | None = None) -> dict:
+def resolve(hint: str | int | None = None) -> dict:
     """`hint` may be a port, a bundle id, part of either, an app name or a UDID.
     With no hint we only guess when there is nothing to guess between."""
     apps = discover()
@@ -129,15 +129,19 @@ def resolve(hint: str | None = None) -> dict:
             return apps[0]
         raise BridgeError(f"{len(apps)} apps have a bridge; pass app= one of: {listing}")
 
-    needle = hint.lower()
+    needle = str(hint).lower()
     matches = [app for app in apps if _matches(app, needle)]
     if len(matches) == 1:
         return matches[0]
     if matches:
         # The same app on two phones: only the port tells them apart, so say so
         # rather than picking whichever device answered first.
-        both = ", ".join(_label(app) for app in matches)
-        raise BridgeError(f'"{hint}" matches {len(matches)} apps; pass app= a port: {both}')
+        ports = ", ".join(
+            f"{app['port']} ({app.get('hardware') or app.get('udid') or '?'})" for app in matches
+        )
+        raise BridgeError(
+            f'"{hint}" matches {len(matches)} apps. Pass app= one of these ports: {ports}'
+        )
     raise BridgeError(f'No app matching "{hint}". Available: {listing}')
 
 
