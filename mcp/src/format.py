@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Turning a bridge reply into what an agent reads.
 
 Both helpers return a CallToolResult, because that is the one return annotation

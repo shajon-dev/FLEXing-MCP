@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """The server, its tool table and the wire protocol, driven over real stdio
 against the fake bridge: no device attached.
 

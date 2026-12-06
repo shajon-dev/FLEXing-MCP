@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Talking to the bridge inside the app: the socket, the port scan, and iproxy.
 
 Standard library only, all three modules. build.py reuses this layer with a bare

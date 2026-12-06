@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Seeing the screen: the view tree, the controller tree, a picture, and the
 accessibility tree. One tool each: an agent orienting itself in an unknown app
 asks exactly these four questions.

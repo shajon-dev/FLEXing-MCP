@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Finding an element when you do not have its address yet."""
 
 from typing import Annotated

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """A FLEXBridge that answers on 47300 and nothing else.
 
 One port, not sixteen, on purpose: the other fifteen refuse the connection, so

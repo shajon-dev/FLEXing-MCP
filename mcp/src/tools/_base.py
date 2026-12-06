@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """The plumbing every tool shares: reach the app, and report failure usefully.
 
 Tool modules import `ask`, `guarded` and `Reply` from here, and parameter types

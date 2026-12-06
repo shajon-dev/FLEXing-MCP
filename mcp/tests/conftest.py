@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """The fake bridge and a live server speaking MCP over stdio.
 
 Both are session-scoped: standing the server up costs an interpreter start, and

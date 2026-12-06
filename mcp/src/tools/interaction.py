@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Changing the running app: read a value, write a value, call a method, fire
 a control's actions.
 """

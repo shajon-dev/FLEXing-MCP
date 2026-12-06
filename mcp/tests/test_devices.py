@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Two phones at once: the port blocks, and telling their apps apart.
 
 No iproxy and no device here: _spawn is replaced, because what is worth

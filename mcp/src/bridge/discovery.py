@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Which apps have a bridge, on which device, and which one a tool means."""
 
 import threading

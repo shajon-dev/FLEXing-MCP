@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """What every tool must declare, read off tools/list rather than off a table.
 
 The SDK derives the schemas now, so checking our own data structure would prove

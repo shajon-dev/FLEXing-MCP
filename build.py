@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Build the tweak and the MCP server, and prove the bridge answers.
 
     ./build.py                 the deb, and uv sync for the server

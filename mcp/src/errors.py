@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """The two failure kinds, kept apart because callers act on the difference.
 
 Standard library only. build.py imports this without a venv.

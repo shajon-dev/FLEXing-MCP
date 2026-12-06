@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Selection, and the one big dump that goes with it.
 
 select_element is the centre of this server: it drives FLEX's own selection path

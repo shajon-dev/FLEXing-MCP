@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """What the app has stored, sent and logged."""
 
 from typing import Annotated, Literal

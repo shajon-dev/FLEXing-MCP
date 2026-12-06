@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """What we remember about the phones between sessions.
 
 A device keeps the same block of Mac ports for as long as this file exists, so a

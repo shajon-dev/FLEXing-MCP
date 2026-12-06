@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """The vocabulary every tool module builds its parameters from.
 
 Each of these carries the wording an agent reads when it decides whether a

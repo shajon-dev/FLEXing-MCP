@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Runtime configuration, read once from the environment and mutable at run time
 (enable_wifi switches transport mid-session).
 

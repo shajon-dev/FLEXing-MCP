@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """The ObjC runtime and the heap: reaching objects the view tree cannot see."""
 
 from typing import Annotated

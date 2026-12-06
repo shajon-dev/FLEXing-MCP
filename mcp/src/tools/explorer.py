@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """The device's screen.
 
 The phone is an output here, not an input: every command draws its result on it

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Entry point: `python src/main.py`.
 
 Stdout belongs to the MCP transport, so every line we write ourselves goes to

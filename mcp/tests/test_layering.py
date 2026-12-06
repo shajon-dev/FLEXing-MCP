@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """The bridge layer must not need the MCP SDK.
 
 build.py reuses it with a bare `python3` and no venv, so an `import mcp`

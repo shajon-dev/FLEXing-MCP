@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Finding the device and the apps on it, and choosing a transport.
 
 The only module that reaches past `ask` into the bridge and the config: listing

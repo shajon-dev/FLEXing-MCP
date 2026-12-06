@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """iproxy, which forwards the Mac's loopback to each device's.
 
 usbmuxd is what makes the USB path work: the bridge trusts a loopback peer

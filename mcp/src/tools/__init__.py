@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """The registry. Adding a tool means adding it to one module below; nothing
 else in the server knows the tool names.
 

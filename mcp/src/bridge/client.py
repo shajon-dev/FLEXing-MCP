@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """One command, one short-lived socket.
 
 The wire format is one line of JSON each way: `{"id","cmd","args"}` out,
