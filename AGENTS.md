@@ -106,9 +106,9 @@ what someone may already have.
 - No absolute paths, UDIDs, bundle identifiers of other people's apps, tokens
   or certificate passwords in tracked files. `.env`-style local config stays
   gitignored.
-- Upstream FLEX is BSD-3-Clause. Keep `Licenses/` and the attribution in
-  `control` intact; the fork's own additions are credited beside them, not in
-  place of them.
+- Upstream FLEX is BSD-3-Clause. Keep the notices in `THIRD_PARTY_NOTICES.md`
+  verbatim and the attribution in `control` intact; the fork's own additions are
+  credited beside them, not in place of them.
 - `.venv/` is gitignored but `uv.lock` is tracked, so a clone of `mcp/` needs
   `uv sync` and then resolves to the versions this was tested against. Say so
   wherever install is documented.

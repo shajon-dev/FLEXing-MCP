@@ -230,7 +230,7 @@ Two licences, one per half, and every source file says which with an `SPDX-Licen
 
 The tweak matches upstream so merging stays straightforward; the server is new work that stands on its own. FLEX is by Flipboard and Tanner Bennett, FLEXing is by Tanner Bennett, and this is a fork of it: the overwhelming majority of the tweak is their code.
 
-Why it is split that way, the provenance, and the upstream notices are in **[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)**, with the original texts kept in **[`Licenses/`](Licenses)**.
+Why it is split that way, the provenance, and every upstream notice reproduced verbatim are in **[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)**.
 
 ---
 <p align="center">
