@@ -7,7 +7,6 @@ stderr.
 
 import signal
 import sys
-import tomllib
 from pathlib import Path
 
 import anyio
@@ -17,13 +16,22 @@ from bridge import stop_transport
 from config import config
 from tools import register_all
 
-_PYPROJECT = Path(__file__).resolve().parent.parent / "pyproject.toml"
+#: The tweak's version is the whole project's version, so a reply can be matched
+#: to the dylib that produced it. `control` is where dpkg reads it, so `control`
+#: is the one copy; pyproject declares its own version dynamic and carries none.
+_CONTROL = Path(__file__).resolve().parent.parent.parent / "control"
 
 
 def _version() -> str:
-    """Read rather than restated here: nothing is installed, so pyproject is the
-    only copy, and a second one would be the one that goes stale."""
-    return tomllib.loads(_PYPROJECT.read_text())["project"]["version"]
+    """Read from `control` rather than restated here. Absent only when the server
+    was copied out of the repository on its own, which is not worth refusing to
+    start over."""
+    if not _CONTROL.is_file():
+        return "unknown"
+    for line in _CONTROL.read_text(encoding="utf-8").splitlines():
+        if line.startswith("Version:"):
+            return line.split(":", 1)[1].strip()
+    return "unknown"
 
 
 def build() -> MCPServer:

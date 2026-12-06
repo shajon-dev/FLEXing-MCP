@@ -79,6 +79,10 @@ there rather than here.
 - Private FLEX API is reached through a category in `FLEXBridgeCommands.m`, not
   by patching the submodule. Declare only the selectors actually used, and
   guard each one: a pin can move.
+- **One version for the whole project.** `Version:` in `control` is the only
+  copy: the dylib, the deb's name and the server's `serverInfo` all come from
+  it. `mcp/pyproject.toml` declares `dynamic = ["version"]` and carries no
+  number, so there is nothing to drift. A test checks both halves of that.
 - `PORT_FIRST` / `PORT_COUNT` in `mcp/src/config.py` must match
   `FLEXBridgePortFirst` / `FLEXBridgePortCount` in `libflex/FLEXBridge.h`.
   Those are the only two copies, and a test checks the header. They are the
@@ -98,8 +102,7 @@ This repository is public, so a push is publication and a force-push rewrites
 what someone may already have.
 
 - **Do not push, and do not open a pull request, unless asked.** `main` is the
-  default branch. `rootless` is still on the remote as the upstream state it was
-  forked at; leave it alone.
+  only branch, locally and on the remote.
 - No absolute paths, UDIDs, bundle identifiers of other people's apps, tokens
   or certificate passwords in tracked files. `.env`-style local config stays
   gitignored.

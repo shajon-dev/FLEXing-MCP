@@ -58,3 +58,28 @@ def test_port_constants_match_the_header() -> None:
     header = (SRC.parent.parent / "libflex" / "FLEXBridge.h").read_text()
     assert "FLEXBridgePortFirst 47300" in header
     assert "FLEXBridgePortCount 16" in header
+
+
+def test_the_server_reports_the_tweak_version() -> None:
+    """One version for the dylib and the server, so a reply can be matched to the
+    build that produced it. `control` is the copy that counts, and pyproject
+    carries none to drift against."""
+    control = (SRC.parent.parent / "control").read_text(encoding="utf-8")
+    expected = next(
+        line.split(":", 1)[1].strip()
+        for line in control.splitlines()
+        if line.startswith("Version:")
+    )
+
+    done = subprocess.run(
+        [sys.executable, "-c", "import main; print(main._version())"],
+        env={"PYTHONPATH": str(SRC), "PATH": "/usr/bin:/bin"},
+        capture_output=True,
+        text=True,
+    )
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.strip() == expected
+
+    pyproject = (SRC.parent / "pyproject.toml").read_text(encoding="utf-8")
+    assert 'dynamic = ["version"]' in pyproject
+    assert "\nversion = " not in pyproject, "a second copy of the version would drift"

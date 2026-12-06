@@ -1,6 +1,6 @@
 [project]
 name = "flexing-mcp"
-version = "1.0.0"
+dynamic = ["version"]
 description = "MCP server for FLEXing's in-app iOS UI debugging bridge"
 readme = "README.md"
 license = "GPL-3.0-or-later"
