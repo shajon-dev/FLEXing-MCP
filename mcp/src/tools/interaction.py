@@ -65,7 +65,21 @@ def register(mcp: MCPServer) -> None:
         address: Address = None,
         x: X = None,
         y: Y = None,
+        all: Annotated[
+            bool | None,
+            Field(
+                description=(
+                    "Fire every candidate, not just the best one. Includes long "
+                    "presses and double taps, so on a signed-in account this can "
+                    "navigate somewhere you did not ask for. Default false."
+                )
+            ),
+        ] = None,
+        dry_run: Annotated[
+            bool | None,
+            Field(description="Fire nothing and return what a real call would. Default false."),
+        ] = None,
         app: App = None,
     ) -> Reply:
-        """Fire a view's own actions, a UIControl's target/action pairs, or a gesture recognizer's, by address or at a screen point. This is NOT a real touch: nothing goes through the touch system, so highlight states, hit-testing and anything reading UIEvent are bypassed. For genuine input, drive the app with a WebDriverAgent-based tool and use this server to inspect what happened."""  # noqa: E501
-        return text(ask(app, "tap", address=address, x=x, y=y))
+        """Fire a view's own action, by address or at a screen point. One action by default: a UIControl's, else a single-tap recognizer, never a long press. The reply's `candidates` lists everything that could have fired, best first; pass all=true to fire them all, or dry_run=true to see them without firing. This is NOT a real touch: nothing goes through the touch system, so highlight states, hit-testing and anything reading UIEvent are bypassed. For genuine input, drive the app with a WebDriverAgent-based tool and use this server to inspect what happened."""  # noqa: E501
+        return text(ask(app, "tap", address=address, x=x, y=y, all=all, dry_run=dry_run))

@@ -17,7 +17,7 @@ NO_APP = {"list_apps"}
 
 
 def test_all_tools_registered(tools: list[dict]) -> None:
-    assert len(tools) == 27, [t["name"] for t in tools]
+    assert len(tools) == 28, [t["name"] for t in tools]
 
 
 def test_names_are_unique(tools: list[dict]) -> None:

@@ -15,6 +15,7 @@
 #import <setjmp.h>
 #import <signal.h>
 #import <sys/sysctl.h>
+#import <dlfcn.h>
 
 #import "FLEXUtility.h"
 #import "FLEXObjcInternal.h"
@@ -75,6 +76,54 @@ static NSString *FLEXBridgeAddress(id object) {
 /// name only for a system process: since iOS 16 a sandboxed app is handed the
 /// generic model instead, so with two phones attached this is the field that
 /// tells them apart.
+/// The app's shared App Group containers. A search rooted at the home directory
+/// cannot see them, so a tweak writing its trace into a group container looks
+/// like a tweak that is not writing at all.
+///
+/// SecTask is public on macOS and hidden on iOS, but it is in the dylib, and the
+/// entitlement is the only place the group ids are written down.
+static NSArray<NSString *> *FLEXBridgeGroupContainers(void) {
+    typedef struct __SecTask *TaskRef;
+    static TaskRef (*createFromSelf)(CFAllocatorRef);
+    static CFTypeRef (*copyEntitlement)(TaskRef, CFStringRef, CFErrorRef *);
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        void *security = dlopen("/System/Library/Frameworks/Security.framework/Security",
+                                RTLD_LAZY);
+        if (security) {
+            createFromSelf = dlsym(security, "SecTaskCreateFromSelf");
+            copyEntitlement = dlsym(security, "SecTaskCopyValueForEntitlement");
+        }
+    });
+
+    NSMutableArray<NSString *> *paths = [NSMutableArray new];
+    if (!createFromSelf || !copyEntitlement) {
+        return paths;
+    }
+    TaskRef task = createFromSelf(NULL);
+    if (!task) {
+        return paths;
+    }
+    CFTypeRef groups = copyEntitlement(task, CFSTR("com.apple.security.application-groups"), NULL);
+    CFRelease(task);
+    if (groups) {
+        if (CFGetTypeID(groups) == CFArrayGetTypeID()) {
+            for (id group in (__bridge NSArray *)groups) {
+                if (![group isKindOfClass:NSString.class]) {
+                    continue;
+                }
+                NSURL *url = [NSFileManager.defaultManager
+                    containerURLForSecurityApplicationGroupIdentifier:group];
+                if (url.path) {
+                    [paths addObject:url.path];
+                }
+            }
+        }
+        CFRelease(groups);
+    }
+    return paths;
+}
+
 static NSString *FLEXBridgeHardware(void) {
     char value[64] = {0};
     size_t size = sizeof(value);
@@ -433,9 +482,42 @@ static NSString *FLEXBridgeViewText(UIView *view) {
     return nil;
 }
 
-static BOOL FLEXBridgeViewIsVisible(UIView *view) {
+/// Whether this view alone would show, ignoring its ancestors. The tree walk
+/// descends from a window, so by the time it asks, the ancestors have answered.
+static BOOL FLEXBridgeViewIsVisibleHere(UIView *view) {
     return !view.hidden && view.alpha > 0.01 &&
         view.bounds.size.width > 0 && view.bounds.size.height > 0;
+}
+
+/// Why `view` is not on screen, or nil when it is, with the view at fault in
+/// `blocker`. Asking only about the view itself is the wrong question: a label
+/// inside a hidden container is not visible, however visible the label is.
+static NSString *FLEXBridgeHiddenBecause(UIView *view, UIView **blocker) {
+    for (UIView *node = view; node; node = node.superview) {
+        NSString *reason = nil;
+        if (node.hidden) {
+            reason = @"hidden";
+        } else if (node.alpha <= 0.01) {
+            reason = @"alpha is 0";
+        } else if (node.bounds.size.width <= 0 || node.bounds.size.height <= 0) {
+            reason = @"zero size";
+        } else if (!node.superview && ![node isKindOfClass:UIWindow.class]) {
+            reason = @"not in a window";
+        }
+        if (reason) {
+            if (blocker) {
+                *blocker = node;
+            }
+            return node == view ? reason
+                : [NSString stringWithFormat:@"an ancestor %@ (%@)", reason,
+                   NSStringFromClass(node.class)];
+        }
+    }
+    return nil;
+}
+
+static BOOL FLEXBridgeViewIsVisible(UIView *view) {
+    return FLEXBridgeHiddenBecause(view, NULL) == nil;
 }
 
 typedef struct {
@@ -456,7 +538,7 @@ static NSDictionary *FLEXBridgeViewNode(UIView *view, NSInteger depth, FLEXBridg
         @"frame": FLEXBridgeRectDict(view.frame)
     } mutableCopy];
 
-    if (!FLEXBridgeViewIsVisible(view)) {
+    if (!FLEXBridgeViewIsVisibleHere(view)) {
         node[@"visible"] = @NO;
         if (view.hidden) node[@"hidden"] = @YES;
         if (view.alpha <= 0.01) node[@"alpha"] = @(view.alpha);
@@ -556,6 +638,34 @@ static UIImage *FLEXBridgeScreenImage(void) {
     UIImage *image = UIGraphicsGetImageFromCurrentImageContext();
     UIGraphicsEndImageContext();
     return image;
+}
+
+/// Whether every pixel is the same colour. A screenshot taken before the screen
+/// has drawn comes back flat white, and without a flag that reads as "the screen
+/// is blank" rather than "the render missed".
+static BOOL FLEXBridgeImageLooksBlank(UIImage *image) {
+    CGImageRef cgImage = image.CGImage;
+    if (!cgImage) {
+        return NO;
+    }
+    const size_t side = 8;
+    uint8_t pixels[side * side * 4];
+    memset(pixels, 0, sizeof(pixels));
+    CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+    CGContextRef context = CGBitmapContextCreate(pixels, side, side, 8, side * 4, space,
+                                                 kCGImageAlphaPremultipliedLast);
+    CGColorSpaceRelease(space);
+    if (!context) {
+        return NO;
+    }
+    CGContextDrawImage(context, CGRectMake(0, 0, side, side), cgImage);
+    CGContextRelease(context);
+    for (size_t i = 4; i < sizeof(pixels); i += 4) {
+        if (memcmp(pixels, pixels + i, 4) != 0) {
+            return NO;
+        }
+    }
+    return YES;
 }
 
 static UIImage *FLEXBridgeScaled(UIImage *image, CGFloat maxDimension) {
@@ -922,14 +1032,23 @@ static NSDictionary *FLEXBridgeAccessibilityNode(id element, NSInteger depth, NS
 
 /// FLEX can't synthesize a real touch, so "tapping" means firing whatever the
 /// view would have fired: a control's actions, or a recognizer's target/action.
-static NSArray<NSString *> *FLEXBridgeFireActions(UIView *view) {
-    NSMutableArray<NSString *> *fired = [NSMutableArray new];
+/// Everything `view` could fire, best first: a control's own action, then a
+/// single-tap recognizer, then the rest. The order is what lets `tap` fire one
+/// thing and have it be the right one, instead of sending a long press and a
+/// double tap along with the tap and navigating the app somewhere nobody asked.
+static void FLEXBridgeCollectActions(UIView *view,
+                                     NSMutableArray<NSString *> *labels,
+                                     NSMutableArray *blocks) {
+    NSMutableArray<NSString *> *rest = [NSMutableArray new];
+    NSMutableArray *restBlocks = [NSMutableArray new];
 
     if ([view isKindOfClass:UIControl.class]) {
         UIControl *control = (UIControl *)view;
         if (control.allTargets.count) {
-            [control sendActionsForControlEvents:UIControlEventTouchUpInside];
-            [fired addObject:@"UIControlEventTouchUpInside"];
+            [labels addObject:@"UIControlEventTouchUpInside"];
+            [blocks addObject:^{
+                [control sendActionsForControlEvents:UIControlEventTouchUpInside];
+            }];
         }
     }
 
@@ -937,6 +1056,8 @@ static NSArray<NSString *> *FLEXBridgeFireActions(UIView *view) {
         if (!recognizer.isEnabled) {
             continue;
         }
+        BOOL singleTap = [recognizer isKindOfClass:UITapGestureRecognizer.class] &&
+            ((UITapGestureRecognizer *)recognizer).numberOfTapsRequired <= 1;
         // UIGestureRecognizer keeps (target, action) pairs in a private ivar;
         // there is no public way to fire one.
         FLEXIvar *targetsIvar = [FLEXIvar named:@"_targets" onClass:UIGestureRecognizer.class];
@@ -954,20 +1075,25 @@ static NSArray<NSString *> *FLEXBridgeFireActions(UIView *view) {
                 ? *(SEL *)((uint8_t *)(__bridge void *)pair + ivar_getOffset(raw))
                 : NULL;
             if (target && action && [target respondsToSelector:action]) {
-                NSMethodSignature *signature = [target methodSignatureForSelector:action];
-                if (signature.numberOfArguments == 3) {
-                    ((void (*)(id, SEL, id))objc_msgSend)(target, action, recognizer);
-                } else {
-                    ((void (*)(id, SEL))objc_msgSend)(target, action);
-                }
-                [fired addObject:[NSString stringWithFormat:@"%@ -> %@",
-                                  NSStringFromClass([recognizer class]),
-                                  NSStringFromSelector(action)]];
+                NSString *label = [NSString stringWithFormat:@"%@ -> %@",
+                                   NSStringFromClass([recognizer class]),
+                                   NSStringFromSelector(action)];
+                void (^fire)(void) = ^{
+                    NSMethodSignature *signature = [target methodSignatureForSelector:action];
+                    if (signature.numberOfArguments == 3) {
+                        ((void (*)(id, SEL, id))objc_msgSend)(target, action, recognizer);
+                    } else {
+                        ((void (*)(id, SEL))objc_msgSend)(target, action);
+                    }
+                };
+                [(singleTap ? labels : rest) addObject:label];
+                [(singleTap ? blocks : restBlocks) addObject:fire];
             }
         }
     }
 
-    return fired;
+    [labels addObjectsFromArray:rest];
+    [blocks addObjectsFromArray:restBlocks];
 }
 
 #pragma mark - Describe
@@ -1729,12 +1855,25 @@ void FLEXBridgeRegisterCommands(FLEXBridge *bridge) {
             // above it is a dozen one-line refs and answers "what is this
             // inside of" without pulling the whole window down.
             if (FLEXBridgeBool(args, @"ancestors", YES)) {
+                // Root first, each step carrying its depth and which subview it
+                // is, so "how far down is this" is a read and not a count.
                 NSMutableArray *ancestors = [NSMutableArray new];
                 for (UIView *up = [target superview]; up; up = up.superview) {
-                    [ancestors insertObject:FLEXBridgeViewRef(up) atIndex:0];
+                    NSMutableDictionary *step = [(FLEXBridgeViewRef(up) ?: @{}) mutableCopy];
+                    step[@"subviewIndex"] = up.superview
+                        ? @([up.superview.subviews indexOfObject:up]) : NSNull.null;
+                    [ancestors insertObject:step atIndex:0];
                 }
+                for (NSUInteger i = 0; i < ancestors.count; i++) {
+                    ancestors[i][@"depth"] = @(i);
+                }
+                NSMutableDictionary *leaf = [(FLEXBridgeViewRef(target) ?: @{}) mutableCopy];
+                leaf[@"depth"] = @(ancestors.count);
+                leaf[@"subviewIndex"] = [target superview]
+                    ? @([[target superview].subviews indexOfObject:target]) : NSNull.null;
                 return @{
-                    @"roots": roots, @"ancestors": ancestors,
+                    @"roots": roots, @"ancestors": ancestors, @"self": leaf,
+                    @"depthFromRoot": @(ancestors.count),
                     @"nodeBudgetLeft": @(MAX(walk.remaining, 0))
                 };
             }
@@ -1913,15 +2052,49 @@ void FLEXBridgeRegisterCommands(FLEXBridge *bridge) {
         NSMutableArray *matches = [NSMutableArray new];
         NSMutableArray<UIView *> *matchedViews = [NSMutableArray new];
 
-        // Explicit stack instead of recursion: these trees can be deep.
-        NSMutableArray<UIView *> *stack = [FLEXBridgeWindows(args) mutableCopy];
+        // `under` searches one element's subtree. Without it the only way to ask
+        // "what does this cell contain" was to walk the tree by hand.
+        NSArray<UIView *> *searchRoots = nil;
+        if (args[@"under"]) {
+            id root = FLEXBridgeResolve(args[@"under"], error);
+            if (*error) {
+                return nil;
+            }
+            if ([root isKindOfClass:UIViewController.class]) {
+                root = [root view];
+            }
+            if (![root isKindOfClass:UIView.class]) {
+                *error = FLEXBridgeError(@"under needs a UIView or a controller, got %@",
+                                         NSStringFromClass([root class]));
+                return nil;
+            }
+            searchRoots = @[(UIView *)root];
+        } else {
+            searchRoots = FLEXBridgeWindows(args);
+        }
+
+        // Explicit stack instead of recursion: these trees can be deep. Depth
+        // rides along so a hit can say how far below the root it is.
+        NSMutableArray<UIView *> *stack = [searchRoots mutableCopy];
+        NSMutableArray<NSNumber *> *depths = [NSMutableArray new];
+        for (NSUInteger i = 0; i < searchRoots.count; i++) {
+            [depths addObject:@0];
+        }
         while (stack.count && matches.count < (NSUInteger)limit) {
             UIView *view = stack.lastObject;
+            NSInteger depth = depths.lastObject.integerValue;
             [stack removeLastObject];
-            [stack addObjectsFromArray:view.subviews];
+            [depths removeLastObject];
+            for (UIView *child in view.subviews) {
+                [stack addObject:child];
+                [depths addObject:@(depth + 1)];
+            }
 
-            if (visibleOnly && !FLEXBridgeViewIsVisible(view)) {
-                continue;
+            if (visibleOnly) {
+                UIView *blocker = nil;
+                if (FLEXBridgeHiddenBecause(view, &blocker)) {
+                    continue;
+                }
             }
             NSString *viewText = FLEXBridgeViewText(view);
             BOOL matched =
@@ -1944,6 +2117,7 @@ void FLEXBridgeRegisterCommands(FLEXBridge *bridge) {
 
             UIViewController *controller = [FLEXUtility viewControllerForAncestralView:view];
             [matches addObject:@{
+                @"depth": @(depth),
                 @"address": FLEXBridgeAddress(view),
                 @"class": NSStringFromClass(view.class),
                 @"frame": FLEXBridgeRectDict(view.frame),
@@ -1984,7 +2158,17 @@ void FLEXBridgeRegisterCommands(FLEXBridge *bridge) {
         } else {
             image = FLEXBridgeScreenImage();
         }
-        return FLEXBridgeEncodeImage(image, args, error);
+        NSDictionary *encoded = FLEXBridgeEncodeImage(image, args, error);
+        if (!encoded || !FLEXBridgeImageLooksBlank(image)) {
+            return encoded;
+        }
+        NSMutableDictionary *flagged = [encoded mutableCopy];
+        flagged[@"blank"] = @YES;
+        flagged[@"note"] = @"every pixel is one colour, so the render came back "
+            "empty rather than the screen being empty. Taken too soon after a "
+            "relaunch is the usual cause: try again, and check view_controllers "
+            "to see what is actually loaded";
+        return flagged;
     }];
 
     FLEX_CMD("highlight") {
@@ -2079,13 +2263,43 @@ void FLEXBridgeRegisterCommands(FLEXBridge *bridge) {
 
         // Walk up until we find something with an action to fire: the hit view
         // is often a label inside the button you meant.
-        NSMutableArray<NSString *> *fired = [NSMutableArray new];
+        NSMutableArray<NSString *> *candidates = [NSMutableArray new];
+        NSMutableArray *blocks = [NSMutableArray new];
         UIView *responder = view;
-        for (int i = 0; i < 6 && responder && !fired.count; i++) {
-            [fired addObjectsFromArray:FLEXBridgeFireActions(responder)];
-            if (!fired.count) {
+        for (int i = 0; i < 6 && responder && !candidates.count; i++) {
+            FLEXBridgeCollectActions(responder, candidates, blocks);
+            if (!candidates.count) {
                 responder = responder.superview;
             }
+        }
+
+        // One action by default. Firing every recognizer on a view sends a long
+        // press and a double tap with the tap, which on a real account navigates
+        // somewhere nobody asked for and triggers whatever else is listening.
+        BOOL every = FLEXBridgeBool(args, @"all", NO);
+        BOOL dryRun = FLEXBridgeBool(args, @"dry_run", NO);
+        NSArray<NSString *> *fired = @[];
+        if (!dryRun && blocks.count) {
+            NSArray *chosen = every ? blocks : @[blocks.firstObject];
+            for (void (^fire)(void) in chosen) {
+                fire();
+            }
+            fired = every ? [candidates copy] : @[candidates.firstObject];
+        }
+
+        NSString *note;
+        if (!candidates.count) {
+            note = @"no control actions or gesture targets found; this is not a "
+                    "real touch, so use a WebDriverAgent-based tool for that";
+        } else if (dryRun) {
+            note = @"dry_run: nothing was fired. `candidates` is what a real call "
+                    "would fire, best first";
+        } else if (every) {
+            note = @"all=true: fired every candidate, including long presses and "
+                    "double taps";
+        } else {
+            note = @"fired the best candidate only. `candidates` lists the rest; "
+                    "pass all=true to fire them too, or dry_run=true to fire none";
         }
 
         return @{
@@ -2093,9 +2307,70 @@ void FLEXBridgeRegisterCommands(FLEXBridge *bridge) {
             @"hitViewClass": NSStringFromClass(view.class),
             @"actionTarget": FLEXBridgeAddress(responder) ?: NSNull.null,
             @"fired": fired,
-            @"note": fired.count ? @"fired the view's own actions"
-                : @"no control actions or gesture targets found; this is not a "
-                   "real touch, so use a WebDriverAgent-based tool for that"
+            @"candidates": candidates,
+            @"note": note
+        };
+    }];
+
+    FLEX_CMD("visibility") {
+        id target = FLEXBridgeTarget(args, error);
+        if (*error) {
+            return nil;
+        }
+        if ([target isKindOfClass:UIViewController.class]) {
+            target = [target view];
+        }
+        if (![target isKindOfClass:UIView.class]) {
+            *error = FLEXBridgeError(@"visibility needs a UIView or a controller, got %@",
+                                     NSStringFromClass([target class]));
+            return nil;
+        }
+        UIView *view = target;
+        UIView *blocker = nil;
+        NSString *reason = FLEXBridgeHiddenBecause(view, &blocker);
+
+        NSMutableArray *chain = [NSMutableArray new];
+        for (UIView *node = view; node && chain.count < 60; node = node.superview) {
+            [chain addObject:@{
+                @"address": FLEXBridgeAddress(node),
+                @"class": NSStringFromClass(node.class),
+                @"hidden": @(node.hidden),
+                @"alpha": @(node.alpha),
+                @"size": @{ @"width": @(node.bounds.size.width),
+                            @"height": @(node.bounds.size.height) },
+                @"clipsToBounds": @(node.clipsToBounds),
+                @"blocks": @(node == blocker)
+            }];
+        }
+
+        // Nothing in the chain hides it, so ask whether something sits on top:
+        // a hit test at its centre that lands outside its own subtree.
+        id covered = NSNull.null;
+        UIWindow *window = [view isKindOfClass:UIWindow.class] ? (UIWindow *)view : view.window;
+        if (!reason && window) {
+            CGPoint centre = [view convertPoint:CGPointMake(CGRectGetMidX(view.bounds),
+                                                            CGRectGetMidY(view.bounds))
+                                         toView:window];
+            UIView *hit = [window hitTest:centre withEvent:nil];
+            if (hit && hit != view && ![hit isDescendantOfView:view]) {
+                covered = FLEXBridgeViewRef(hit) ?: NSNull.null;
+                reason = [NSString stringWithFormat:@"covered by %@",
+                          NSStringFromClass(hit.class)];
+            }
+        }
+
+        UIViewController *controller = [FLEXUtility viewControllerForAncestralView:view];
+        return @{
+            @"address": FLEXBridgeAddress(view),
+            @"class": NSStringFromClass(view.class),
+            @"visible": @(reason == nil),
+            @"reason": reason ?: NSNull.null,
+            @"blocker": blocker ? (FLEXBridgeViewRef(blocker) ?: NSNull.null) : NSNull.null,
+            @"coveredBy": covered,
+            @"window": window ? (FLEXBridgeAddress(window) ?: NSNull.null) : NSNull.null,
+            @"viewController": controller ? NSStringFromClass(controller.class) : NSNull.null,
+            @"frameInWindow": FLEXBridgeRectDict([view convertRect:view.bounds toView:nil]),
+            @"chain": chain
         };
     }];
 
@@ -2321,31 +2596,44 @@ void FLEXBridgeRegisterCommands(FLEXBridge *bridge) {
         if (find.length) {
             // Walking the sandbox by hand, one directory listing per call, is
             // how an agent burns its context. One search instead.
+            //
+            // The group containers are searched with it unless a path was named:
+            // they are outside the home directory, so a search that skips them
+            // reports "not found" for a file that is being written.
             NSInteger limit = FLEXBridgeInt(args, @"limit", 100);
+            NSMutableArray *roots = [NSMutableArray arrayWithObject:path];
+            if (!FLEXBridgeString(args, @"path")) {
+                [roots addObjectsFromArray:FLEXBridgeGroupContainers()];
+            }
             NSMutableArray *hits = [NSMutableArray new];
-            NSDirectoryEnumerator *walk = [disk enumeratorAtPath:path];
             NSInteger scanned = 0;
-            for (NSString *relative in walk) {
-                scanned++;
-                if (scanned > 20000) {
-                    break;  // a sandbox can hold a cache with tens of thousands of files
+            for (NSString *root in roots) {
+                NSDirectoryEnumerator *walk = [disk enumeratorAtPath:root];
+                for (NSString *relative in walk) {
+                    scanned++;
+                    if (scanned > 20000) {
+                        break;  // a sandbox can hold a cache with tens of thousands of files
+                    }
+                    if (!FLEXBridgeMatches(relative.lastPathComponent, find)) {
+                        continue;
+                    }
+                    if ((NSInteger)hits.count >= limit) {
+                        break;
+                    }
+                    NSString *full = [root stringByAppendingPathComponent:relative];
+                    NSDictionary *attributes = [disk attributesOfItemAtPath:full error:nil];
+                    [hits addObject:@{
+                        @"name": relative.lastPathComponent,
+                        @"path": full,
+                        @"isDirectory": @([attributes[NSFileType] isEqual:NSFileTypeDirectory]),
+                        @"size": attributes[NSFileSize] ?: @0
+                    }];
                 }
-                if (!FLEXBridgeMatches(relative.lastPathComponent, find)) {
-                    continue;
-                }
-                if ((NSInteger)hits.count >= limit) {
+                if ((NSInteger)hits.count >= limit || scanned > 20000) {
                     break;
                 }
-                NSString *full = [path stringByAppendingPathComponent:relative];
-                NSDictionary *attributes = [disk attributesOfItemAtPath:full error:nil];
-                [hits addObject:@{
-                    @"name": relative.lastPathComponent,
-                    @"path": full,
-                    @"isDirectory": @([attributes[NSFileType] isEqual:NSFileTypeDirectory]),
-                    @"size": attributes[NSFileSize] ?: @0
-                }];
             }
-            return @{ @"root": path, @"find": find, @"scanned": @(scanned),
+            return @{ @"roots": roots, @"find": find, @"scanned": @(scanned),
                       @"matched": @(hits.count), @"entries": hits };
         }
 
@@ -2466,24 +2754,47 @@ void FLEXBridgeRegisterCommands(FLEXBridge *bridge) {
 
         NSInteger limit = FLEXBridgeInt(args, @"limit", 100);
         NSString *filter = FLEXBridgeString(args, @"contains");
+        NSString *sender = FLEXBridgeString(args, @"sender");
         NSArray *messages = logs.messages ?: @[];
 
         NSMutableArray *out = [NSMutableArray new];
+        NSCountedSet *senders = [NSCountedSet new];
         for (FLEXSystemLogMessage *message in messages.reverseObjectEnumerator) {
+            [senders addObject:message.sender ?: @"(none)"];
             if ((NSInteger)out.count >= limit) {
-                break;
+                continue;  // keep counting senders, so the reply can say what is here
             }
-            if (filter && [message.messageText rangeOfString:filter
-                    options:NSCaseInsensitiveSearch].location == NSNotFound) {
+            if (sender && !FLEXBridgeMatches(message.sender, sender)) {
+                continue;
+            }
+            if (filter && !FLEXBridgeMatches(message.messageText, filter)) {
                 continue;
             }
             [out addObject:@{ @"date": [message.date description] ?: @"",
+                              @"sender": message.sender ?: NSNull.null,
                               @"text": message.messageText ?: @"" }];
+        }
+
+        NSMutableArray *present = [NSMutableArray new];
+        for (NSString *name in senders) {
+            [present addObject:@{ @"sender": name, @"messages": @([senders countForObject:name]) }];
+        }
+
+        NSString *note;
+        if (!messages.count) {
+            note = @"the stream just started; reproduce the problem and call again";
+        } else if (!out.count) {
+            note = @"nothing matched. `senders` lists what is actually in the "
+                    "buffer. This reads one formatted os_log stream for this "
+                    "process: os_log arguments the subsystem has not marked "
+                    "public arrive as <private>, and subsystem and category are "
+                    "not carried at all, so neither can be filtered on";
+        } else {
+            note = @"";
         }
         return @{
             @"buffered": @(messages.count), @"messages": out,
-            @"note": messages.count ? @"" : @"the log stream just started; "
-                "reproduce the problem and call syslog again"
+            @"senders": present, @"note": note
         };
     }];
 

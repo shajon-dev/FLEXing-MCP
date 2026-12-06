@@ -49,14 +49,31 @@ def register(mcp: MCPServer) -> None:
             str | None, Field(description="Case-insensitive substring.")
         ] = None,
         accessibilityIdentifier: Annotated[str | None, Field(description="Exact match.")] = None,
-        visible_only: Annotated[bool | None, Field(description="Default true.")] = None,
+        under: Annotated[
+            str | None,
+            Field(
+                description=(
+                    "Search only this element's subtree, by address. The way to ask "
+                    "what a cell or a container holds without walking the tree."
+                )
+            ),
+        ] = None,
+        visible_only: Annotated[
+            bool | None,
+            Field(
+                description=(
+                    "Keep only what is actually on screen. Walks the ancestors too, "
+                    "so a label inside a hidden container is excluded. Default true."
+                )
+            ),
+        ] = None,
         include_flex: IncludeFlex = None,
         limit: Annotated[int | None, limit(50)] = None,
         app: App = None,
     ) -> Reply:
         """Search the live view tree and get addresses plus window-coordinate frames back, with every match outlined on the phone as you search. The usual first step: find the button by its title, then select_element on its address.
 
-        `query` is the loose one: one string against class, text, label and identifier at once. The named fields are ANDed with each other and with `query`, for when you need to be exact.
+        `query` is the loose one: one string against class, text, label and identifier at once. The named fields are ANDed with each other and with `query`, for when you need to be exact. `under` narrows the search to one subtree, and every match carries its `depth` below the root it was found from.
         """  # noqa: E501
         return as_text(
             ask(
@@ -67,6 +84,7 @@ def register(mcp: MCPServer) -> None:
                 text=text,
                 accessibilityLabel=accessibilityLabel,
                 accessibilityIdentifier=accessibilityIdentifier,
+                under=under,
                 visible_only=visible_only,
                 include_flex=include_flex,
                 limit=limit,

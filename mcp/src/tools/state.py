@@ -64,7 +64,7 @@ def register(mcp: MCPServer) -> None:
         max_bytes: Annotated[int | None, Field(description="For read. Default 262144.")] = None,
         app: App = None,
     ) -> Reply:
-        """List a directory or read a file inside the app's sandbox, starting at its home directory. Text comes back as text, anything else as base64. For looking at the Core Data store, a plist, a downloaded JSON cache or a crash breadcrumb file."""  # noqa: E501
+        """List a directory or read a file inside the app's sandbox, starting at its home directory. Text comes back as text, anything else as base64. For looking at the Core Data store, a plist, a downloaded JSON cache or a crash breadcrumb file. With `find` and no `path`, the app's shared App Group containers are searched as well as the home directory: a tweak's own log usually lives in one of those, and a search that skips them reports nothing for a file that is being written. The reply's `roots` says what was searched."""  # noqa: E501
         return text(
             ask(
                 app,
@@ -116,8 +116,12 @@ def register(mcp: MCPServer) -> None:
     @guarded
     def syslog(
         contains: Annotated[str | None, Field(description="Case-insensitive filter.")] = None,
+        sender: Annotated[
+            str | None,
+            Field(description="Case-insensitive filter on the logging image, e.g. a dylib name."),
+        ] = None,
         limit: Annotated[int | None, Field(description="Default 100.")] = None,
         app: App = None,
     ) -> Reply:
-        """Recent os_log output from inside the app, newest last. The first call starts the stream, so reproduce the problem and call again."""  # noqa: E501
-        return text(ask(app, "syslog", contains=contains, limit=limit))
+        """Recent os_log output from inside the app, newest last, with the sender of each line. The first call starts the stream, so reproduce the problem and call again. Two limits worth knowing before you conclude nothing was logged: an os_log argument the subsystem has not marked public arrives as `<private>`, and subsystem and category are not carried at all, so you cannot filter on them. When nothing matches, the reply's `senders` lists what is in the buffer."""  # noqa: E501
+        return text(ask(app, "syslog", contains=contains, sender=sender, limit=limit))

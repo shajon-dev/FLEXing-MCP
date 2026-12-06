@@ -23,7 +23,7 @@ for sideloading.
 
 ## On the Mac: `mcp/`
 
-- `mcp/src/tools/*.py` the 27 MCP tools, grouped by area; `tools/__init__.py` is
+- `mcp/src/tools/*.py` the 28 MCP tools, grouped by area; `tools/__init__.py` is
   the registry, and `tools/_base.py` the `ask` / `guarded` plumbing every tool
   shares.
 - `mcp/src/bridge/` the port scan (`discovery.py`), the socket (`client.py`) and

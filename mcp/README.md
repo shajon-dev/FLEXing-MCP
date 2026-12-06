@@ -156,7 +156,7 @@ over. To make it the default for later sessions, set it in the MCP server's envi
 
 ## Tools
 
-27 of them, grouped by the question they answer. Each one answers a whole
+28 of them, grouped by the question they answer. Each one answers a whole
 question: `select_element` hands back the element, the stack of views under it
 and every property, geometry, constraint and action in a single reply, rather
 than making an agent chain four calls to assemble the same thing.
@@ -165,7 +165,7 @@ than making an agent chain four calls to assemble the same thing.
 
 **Seeing the screen**: `view_hierarchy`, `view_controllers`, `screenshot`, `accessibility_tree`
 
-**Selecting, and the full dump**: `select_element`, `current_selection`, `element_details`
+**Selecting, and the full dump**: `select_element`, `current_selection`, `element_details`, `why_not_visible`
 
 **Finding an element**: `find_views`, `hit_test`
 

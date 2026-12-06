@@ -11,7 +11,7 @@
     <a href="LICENSE-GPL"><img alt="Server license" src="https://img.shields.io/badge/MCP%20server-GPL--3.0-blue.svg?style=flat-square"></a>
     <img alt="Platform" src="https://img.shields.io/badge/Platform-iOS%2015.0%2B-lightgrey.svg?style=flat-square">
     <img alt="Python" src="https://img.shields.io/badge/Python-3.11%2B-3776ab.svg?style=flat-square">
-    <img alt="MCP tools" src="https://img.shields.io/badge/MCP%20tools-27-success.svg?style=flat-square">
+    <img alt="MCP tools" src="https://img.shields.io/badge/MCP%20tools-28-success.svg?style=flat-square">
   </p>
 </div>
 
@@ -31,11 +31,12 @@
     <tr><td><code>view_controllers</code>, the controller tree, the top controller, and every window</td></tr>
     <tr><td><code>accessibility_tree</code>, labels, traits and values as VoiceOver sees them</td></tr>
     <tr><td><code>screenshot</code>, an in-app render, scaled and re-encoded before it leaves the device</td></tr>
-    <tr><td nowrap rowspan="5">🎯 <b>Find an element</b></td><td><code>find_views</code>, by class, accessibility id, text or type, anywhere in the tree</td></tr>
+    <tr><td nowrap rowspan="6">🎯 <b>Find an element</b></td><td><code>find_views</code>, by class, accessibility id, text or type, anywhere in the tree</td></tr>
     <tr><td><code>hit_test</code>, the whole stack of views under a point, deepest last</td></tr>
     <tr><td><code>select_element</code>, the element, the stack beneath it, and every property, geometry, constraint and action in one reply</td></tr>
     <tr><td><code>element_details</code>, the ⓘ page for an address, opened on the phone as you read it</td></tr>
     <tr><td><code>current_selection</code>, what is selected now, and the explorer's state</td></tr>
+    <tr><td><code>why_not_visible</code>, the first ancestor that hides an element, or what is covering it</td></tr>
     <tr><td nowrap rowspan="4">✍️ <b>Read and write live</b></td><td><code>get_property</code>, any property, including those only a getter can produce</td></tr>
     <tr><td><code>set_property</code>, write to a live object and watch the app react</td></tr>
     <tr><td><code>call_method</code>, invoke a selector with arguments</td></tr>
@@ -185,7 +186,7 @@ Wi-Fi needs a token, because otherwise anyone on that network could read and wri
 │   │   ├── format.py             # Reply shaping and the size ceiling
 │   │   ├── params.py             # The shared parameter vocabulary every tool draws on
 │   │   ├── bridge/               # discovery (the port scan), client (the socket), transport (iproxy)
-│   │   └── tools/                # The 27 MCP tools, grouped by area; __init__.py is the registry
+│   │   └── tools/                # The 28 MCP tools, grouped by area; __init__.py is the registry
 │   └── tests                     # Registry contracts, the layering rule, two-device port
 │                                 # arithmetic, and the whole server over real stdio
 ├── build.py                      # The one build-and-verify loop

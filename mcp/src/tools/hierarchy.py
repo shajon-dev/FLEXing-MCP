@@ -79,7 +79,7 @@ def register(mcp: MCPServer) -> None:
         quality: Quality = None,
         app: App = None,
     ) -> Reply:
-        """A picture of the whole screen, or of one view, layer or controller by address. This is an in-app render, not a framebuffer grab: Metal and OpenGL layers, video, DRM content, secure text fields, the keyboard and the status bar come back blank."""  # noqa: E501
+        """A picture of the whole screen, or of one view, layer or controller by address. This is an in-app render, not a framebuffer grab: Metal and OpenGL layers, video, DRM content, secure text fields, the keyboard and the status bar come back blank. A render that comes back as one flat colour sets `blank: true` rather than looking like an empty screen, which is what a screenshot taken too soon after a relaunch produces."""  # noqa: E501
         return image(
             ask(
                 app,

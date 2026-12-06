@@ -122,3 +122,9 @@ def register(mcp: MCPServer) -> None:
                 risky_getters=risky_getters,
             )
         )
+
+    @mcp.tool()
+    @guarded
+    def why_not_visible(address: Address = None, app: App = None) -> Reply:
+        """Why an element is not on screen, answered in one call. Walks up from it and names the first ancestor that hides it: `hidden`, alpha 0, a zero size, or never reaching a window. When nothing in the chain hides it, hit-tests its centre and reports whatever is sitting on top instead. The reply carries the whole chain with each step's hidden, alpha, size and clipsToBounds, so "it should be there and is not" stops being a guessing game."""  # noqa: E501
+        return text(ask(app, "visibility", address=address))
