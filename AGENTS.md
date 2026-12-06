@@ -14,7 +14,7 @@ added so an MCP client can drive the app's UI from outside. Two halves:
   device, forwards commands over USB (`iproxy`) or Wi-Fi, and shapes replies for
   an agent's context.
 
-Nothing here has been pushed; see **Before you push**.
+Published at `shajon-dev/FLEXing-MCP`; see **Before you push**.
 
 ## Where the details are
 
@@ -94,10 +94,12 @@ there rather than here.
 
 ## Before you push
 
-Nothing in this repository has been published yet. Until it has:
+This repository is public, so a push is publication and a force-push rewrites
+what someone may already have.
 
-- **Do not push, and do not open a pull request, unless asked.** `rootless` is
-  the default branch; bridge and MCP work lives on `mcp-bridge`.
+- **Do not push, and do not open a pull request, unless asked.** `main` is the
+  default branch. `rootless` is still on the remote as the upstream state it was
+  forked at; leave it alone.
 - No absolute paths, UDIDs, bundle identifiers of other people's apps, tokens
   or certificate passwords in tracked files. `.env`-style local config stays
   gitignored.
