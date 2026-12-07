@@ -15,7 +15,7 @@ from fake_bridge import FakeBridge
 
 def test_list_apps_discovers_the_bridge(client: StdioClient) -> None:
     found = StdioClient.payload(client.call("list_apps"))
-    assert [app["bundleIdentifier"] for app in found["apps"]] == ["com.test.app"]
+    assert [app["bundleIdentifier"] for app in found["apps"]] == ["dev.flexing-mcp.NOT-A-REAL-APP"]
 
 
 def test_list_apps_reports_wifi_transport(client: StdioClient) -> None:
@@ -125,7 +125,7 @@ def test_bridge_errors_surface_as_is_error(client: StdioClient) -> None:
 def test_unknown_app_names_the_alternatives(client: StdioClient) -> None:
     result = client.call("view_hierarchy", {"app": "nope"})
     assert result["isError"] is True
-    assert "com.test.app" in result["content"][0]["text"]
+    assert "dev.flexing-mcp.NOT-A-REAL-APP" in result["content"][0]["text"]
 
 
 def test_app_can_be_named_by_port(client: StdioClient) -> None:
@@ -166,4 +166,4 @@ def test_a_port_works_as_a_number_not_only_a_string(client: StdioClient) -> None
     is useless as a selector unless the schema takes an int. That made two
     devices running one bundle id a dead end."""
     found = StdioClient.payload(client.call("app_info", {"app": PORT_FIRST}))
-    assert found["bundleIdentifier"] == "com.test.app"
+    assert found["bundleIdentifier"] == "dev.flexing-mcp.NOT-A-REAL-APP"

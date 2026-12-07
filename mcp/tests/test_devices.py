@@ -132,7 +132,7 @@ def test_scan_covers_every_block(forwards):
     assert [d["udid"] for d in discovery.devices()] == ["AAA", "BBB"]
 
 
-def _two_phones(monkeypatch, bundle="com.test.app"):
+def _two_phones(monkeypatch, bundle="dev.flexing-mcp.NOT-A-REAL-APP"):
     apps = [
         {"port": PORT_FIRST, "udid": "AAA", "bundleIdentifier": bundle, "hardware": "iPhone12,8"},
         {
@@ -159,7 +159,7 @@ def test_a_udid_picks_one_phone(monkeypatch):
 def test_an_ambiguous_bundle_id_names_both_rather_than_guessing(monkeypatch):
     _two_phones(monkeypatch)
     with pytest.raises(BridgeError) as caught:
-        discovery.resolve("com.test.app")
+        discovery.resolve("dev.flexing-mcp.NOT-A-REAL-APP")
     message = caught.value.message
     assert "matches 2 apps" in message
     assert "iPhone12,8" in message and "iPhone17,2" in message

@@ -22,11 +22,18 @@ PNG = (
 
 REPLIES: dict[str, object] = {
     "info": {
-        "bundleIdentifier": "com.test.app",
-        "bundleName": "TestApp",
-        "pid": 999,
-        "systemVersion": "18.2",
-        "deviceModel": "iPhone",
+        # Unmistakable on purpose. This fixture binds the port the real scan
+        # uses, so a live session's list_apps can reach it, and "com.test.app"
+        # with pid 999 was plausible enough that a peer read it as a real device
+        # and told its user an app had died.
+        "bundleIdentifier": "dev.flexing-mcp.NOT-A-REAL-APP",
+        "bundleName": "FLEXing-MCP test fixture, not a device",
+        "fixture": True,
+        "warning": "this is the test suite's fake bridge, not an app on a phone. "
+        "A real scan reached it because pytest is running on this Mac.",
+        "pid": 0,
+        "systemVersion": "0.0",
+        "deviceModel": "fixture",
         "port": PORT_FIRST,
         "remoteAccessEnabled": True,
         "commands": ["info", "hierarchy", "screenshot"],
