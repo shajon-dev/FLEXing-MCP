@@ -130,7 +130,18 @@ def resolve(hint: str | int | None = None) -> dict:
         raise BridgeError(f"{len(apps)} apps have a bridge; pass app= one of: {listing}")
 
     needle = str(hint).lower()
-    matches = [app for app in apps if _matches(app, needle)]
+    # `bundle@udid` names one app on one device and keeps naming it after a
+    # relaunch, which a port does not: the bridge takes the first free one each
+    # time it binds.
+    if "@" in needle:
+        bundle, _, device = needle.partition("@")
+        matches = [
+            app
+            for app in apps
+            if _matches(app, bundle) and device in (app.get("udid") or "").lower()
+        ]
+    else:
+        matches = [app for app in apps if _matches(app, needle)]
     if len(matches) == 1:
         return matches[0]
     if matches:

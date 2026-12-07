@@ -58,6 +58,16 @@ def register(mcp: MCPServer) -> None:
                 )
             ),
         ] = None,
+        exact: Annotated[
+            bool | None,
+            Field(
+                description=(
+                    "Require the whole value to equal what you asked for, instead "
+                    'of containing it. Without it, label "Reels" also matches '
+                    '"#funnyreels". Default false.'
+                )
+            ),
+        ] = None,
         visible_only: Annotated[
             bool | None,
             Field(
@@ -73,7 +83,7 @@ def register(mcp: MCPServer) -> None:
     ) -> Reply:
         """Search the live view tree and get addresses plus window-coordinate frames back, with every match outlined on the phone as you search. The usual first step: find the button by its title, then select_element on its address.
 
-        `query` is the loose one: one string against class, text, label and identifier at once. The named fields are ANDed with each other and with `query`, for when you need to be exact. `under` narrows the search to one subtree, and every match carries its `depth` below the root it was found from.
+        `query` is the loose one: one string against class, text, label and identifier at once. The named fields are ANDed with each other and with `query`, for when you need to be exact. `under` narrows the search to one subtree, and every match carries its `depth` below the root it was found from. `count` is how many came back and `total` how many exist, so a `truncated` reply does not read as a complete answer.
         """  # noqa: E501
         return as_text(
             ask(
@@ -85,6 +95,7 @@ def register(mcp: MCPServer) -> None:
                 accessibilityLabel=accessibilityLabel,
                 accessibilityIdentifier=accessibilityIdentifier,
                 under=under,
+                exact=exact,
                 visible_only=visible_only,
                 include_flex=include_flex,
                 limit=limit,

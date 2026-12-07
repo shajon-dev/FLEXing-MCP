@@ -525,7 +525,18 @@ typedef struct {
     NSInteger maxDepth;
     BOOL includeHidden;
     BOOL includeText;
+    NSInteger hiddenSkipped;            // so the reply can admit what it dropped
+    __unsafe_unretained NSString *ckOwner;  // nearest ComponentKit ancestor
 } FLEXBridgeWalk;
+
+/// ComponentKit mounts and unmounts plain UIViews, so twenty levels of UIView
+/// inside UIView tell you nothing about who owns them or what will reset them.
+/// The class prefix is all the bridge can know without CK's headers, and even
+/// that changes how the tree reads.
+static BOOL FLEXBridgeIsComponentKitClass(Class cls) {
+    NSString *name = NSStringFromClass(cls);
+    return [name hasPrefix:@"CK"] || [name hasPrefix:@"FBComponent"];
+}
 
 static NSDictionary *FLEXBridgeViewNode(UIView *view, NSInteger depth, FLEXBridgeWalk *walk) {
     if (walk->remaining-- <= 0) {
@@ -575,12 +586,22 @@ static NSDictionary *FLEXBridgeViewNode(UIView *view, NSInteger depth, FLEXBridg
     }
 
     NSMutableArray *children = [NSMutableArray new];
+    NSString *outerOwner = walk->ckOwner;
+    if (FLEXBridgeIsComponentKitClass(view.class)) {
+        node[@"componentRoot"] = @YES;
+        walk->ckOwner = NSStringFromClass(view.class);
+    }
+    if (walk->ckOwner) {
+        node[@"componentOwner"] = walk->ckOwner;
+    }
     for (UIView *subview in view.subviews) {
         if (!walk->includeHidden && subview.hidden) {
+            walk->hiddenSkipped++;
             continue;
         }
         [children addObject:FLEXBridgeViewNode(subview, depth + 1, walk)];
     }
+    walk->ckOwner = outerOwner;
     if (children.count) {
         node[@"subviews"] = children;
     }
@@ -1943,6 +1964,7 @@ void FLEXBridgeRegisterCommands(FLEXBridge *bridge) {
                 return @{
                     @"roots": roots, @"ancestors": ancestors, @"self": leaf,
                     @"depthFromRoot": @(ancestors.count),
+                    @"hiddenOmitted": @(walk.hiddenSkipped),
                     @"nodeBudgetLeft": @(MAX(walk.remaining, 0))
                 };
             }
@@ -1951,7 +1973,16 @@ void FLEXBridgeRegisterCommands(FLEXBridge *bridge) {
                 [roots addObject:FLEXBridgeViewNode(window, 0, &walk)];
             }
         }
-        return @{ @"roots": roots, @"nodeBudgetLeft": @(MAX(walk.remaining, 0)) };
+        return @{
+            @"roots": roots,
+            @"hiddenOmitted": @(walk.hiddenSkipped),
+            @"note": walk.hiddenSkipped
+                ? @"nodes with hidden=YES were left out; pass include_hidden=true "
+                   "to see them. An element missing from this tree is not "
+                   "necessarily missing from the app"
+                : @"",
+            @"nodeBudgetLeft": @(MAX(walk.remaining, 0))
+        };
     }];
 
     FLEX_CMD("view_controllers") {
@@ -2149,7 +2180,9 @@ void FLEXBridgeRegisterCommands(FLEXBridge *bridge) {
         for (NSUInteger i = 0; i < searchRoots.count; i++) {
             [depths addObject:@0];
         }
-        while (stack.count && matches.count < (NSUInteger)limit) {
+        BOOL exact = FLEXBridgeBool(args, @"exact", NO);
+        NSInteger total = 0;
+        while (stack.count) {
             UIView *view = stack.lastObject;
             NSInteger depth = depths.lastObject.integerValue;
             [stack removeLastObject];
@@ -2166,22 +2199,37 @@ void FLEXBridgeRegisterCommands(FLEXBridge *bridge) {
                 }
             }
             NSString *viewText = FLEXBridgeViewText(view);
-            BOOL matched =
-                (!className || [NSStringFromClass(view.class) rangeOfString:className
-                    options:NSCaseInsensitiveSearch].location != NSNotFound) &&
-                (!text || (viewText && [viewText rangeOfString:text
-                    options:NSCaseInsensitiveSearch].location != NSNotFound)) &&
-                (!label || (view.accessibilityLabel && [view.accessibilityLabel
-                    rangeOfString:label options:NSCaseInsensitiveSearch].location != NSNotFound)) &&
-                (!identifier || [view.accessibilityIdentifier isEqualToString:identifier]);
+            // `exact` is the difference between "a label called Reels" and any
+            // label containing it, which a hashtag does.
+            BOOL matched = exact
+                ? ((!className || [NSStringFromClass(view.class) isEqualToString:className]) &&
+                   (!text || [viewText isEqualToString:text]) &&
+                   (!label || [view.accessibilityLabel isEqualToString:label]) &&
+                   (!identifier || [view.accessibilityIdentifier isEqualToString:identifier]))
+                : ((!className || [NSStringFromClass(view.class) rangeOfString:className
+                        options:NSCaseInsensitiveSearch].location != NSNotFound) &&
+                   (!text || (viewText && [viewText rangeOfString:text
+                        options:NSCaseInsensitiveSearch].location != NSNotFound)) &&
+                   (!label || (view.accessibilityLabel && [view.accessibilityLabel
+                        rangeOfString:label options:NSCaseInsensitiveSearch].location != NSNotFound)) &&
+                   (!identifier || [view.accessibilityIdentifier isEqualToString:identifier]));
             if (matched && query) {
-                matched = FLEXBridgeMatches(NSStringFromClass(view.class), query) ||
-                          FLEXBridgeMatches(viewText, query) ||
-                          FLEXBridgeMatches(view.accessibilityLabel, query) ||
-                          FLEXBridgeMatches(view.accessibilityIdentifier, query);
+                matched = exact
+                    ? ([NSStringFromClass(view.class) isEqualToString:query] ||
+                       [viewText isEqualToString:query] ||
+                       [view.accessibilityLabel isEqualToString:query] ||
+                       [view.accessibilityIdentifier isEqualToString:query])
+                    : (FLEXBridgeMatches(NSStringFromClass(view.class), query) ||
+                       FLEXBridgeMatches(viewText, query) ||
+                       FLEXBridgeMatches(view.accessibilityLabel, query) ||
+                       FLEXBridgeMatches(view.accessibilityIdentifier, query));
             }
             if (!matched) {
                 continue;
+            }
+            total++;
+            if ((NSInteger)matches.count >= limit) {
+                continue;  // counted, not returned: `count` must not read as a total
             }
 
             UIViewController *controller = [FLEXUtility viewControllerForAncestralView:view];
@@ -2201,7 +2249,13 @@ void FLEXBridgeRegisterCommands(FLEXBridge *bridge) {
         FLEXBridgePreviewShow(args, matchedViews, @"find_views \"%@\" - %lu %@",
                               criteria, (unsigned long)matchedViews.count,
                               matchedViews.count == 1 ? @"match" : @"matches");
-        return @{ @"matches": matches, @"count": @(matches.count) };
+        return @{
+            @"matches": matches,
+            @"count": @(matches.count),
+            @"total": @(total),
+            @"truncated": @(total > (NSInteger)matches.count),
+            @"exact": @(exact)
+        };
     }];
 
     FLEX_CMD("screenshot") {
@@ -2628,6 +2682,54 @@ void FLEXBridgeRegisterCommands(FLEXBridge *bridge) {
         return report;
     }];
 
+    FLEX_CMD("probe") {
+        id target = FLEXBridgeTarget(args, error);
+        if (*error) {
+            return nil;
+        }
+        id raw = args[@"names"];
+        if (![raw isKindOfClass:NSArray.class] || ![raw count]) {
+            *error = FLEXBridgeError(@"probe needs names, an array of keys to try");
+            return nil;
+        }
+
+        // A model that declares no properties and no methods leaves guessing as
+        // the only way in, and guessing one key per call is six calls to learn
+        // nothing. Try them together and say which answered.
+        NSMutableArray *answered = [NSMutableArray new];
+        NSMutableArray *refused = [NSMutableArray new];
+        for (id item in (NSArray *)raw) {
+            if (![item isKindOfClass:NSString.class]) {
+                continue;
+            }
+            NSString *key = item;
+            __block NSString *failure = nil;
+            id value = FLEXBridgeSafeValue(^id{
+                @try {
+                    return [target valueForKey:key];
+                } @catch (NSException *trouble) {
+                    failure = trouble.reason ?: trouble.name ?: @"threw";
+                    return nil;
+                }
+            });
+            if (failure) {
+                [refused addObject:@{ @"name": key, @"error": failure }];
+            } else {
+                [answered addObject:@{ @"name": key,
+                                       @"value": FLEXBridgeSummarize(value, 2) ?: NSNull.null }];
+            }
+        }
+        return @{
+            @"address": FLEXBridgeAddress(target),
+            @"class": NSStringFromClass([target class]),
+            @"answered": answered,
+            @"refused": refused,
+            @"note": answered.count ? @""
+                : @"none answered. inspect_class on the class name, or "
+                   "element_details with members, may show what it does carry"
+        };
+    }];
+
     FLEX_CMD("instances") {
         NSString *name = FLEXBridgeString(args, @"class");
         if (!NSClassFromString(name ?: @"")) {
@@ -2635,6 +2737,7 @@ void FLEXBridgeRegisterCommands(FLEXBridge *bridge) {
             return nil;
         }
         NSInteger limit = FLEXBridgeInt(args, @"limit", 50);
+        NSString *selector = FLEXBridgeString(args, @"call");
 
         // Locks the heap between callbacks; keep it off a hot path.
         NSArray<FLEXObjectRef *> *refs = [FLEXHeapEnumerator instancesOfClassWithName:name
@@ -2647,11 +2750,24 @@ void FLEXBridgeRegisterCommands(FLEXBridge *bridge) {
             if (!FLEXPointerIsValidObjcObject((__bridge void *)ref.object)) {
                 continue;
             }
-            [out addObject:@{ @"address": FLEXBridgeAddress(ref.object),
-                              @"class": NSStringFromClass([ref.object class]),
-                              @"summary": ref.summary ?: @"" }];
+            NSMutableDictionary *entry = [@{
+                @"address": FLEXBridgeAddress(ref.object),
+                @"class": NSStringFromClass([ref.object class]),
+                @"summary": ref.summary ?: @""
+            } mutableCopy];
+            if (selector.length) {
+                NSError *refused = nil;
+                id value = FLEXBridgeInvoke(ref.object, selector, args[@"call_args"], &refused);
+                entry[selector] = refused ? NSNull.null
+                    : (FLEXBridgeSummarize(value, 2) ?: NSNull.null);
+                if (refused) {
+                    entry[@"error"] = refused.localizedDescription ?: @"refused";
+                }
+            }
+            [out addObject:entry];
         }
-        return @{ @"class": name, @"total": @(refs.count), @"instances": out };
+        return @{ @"class": name, @"total": @(refs.count),
+                  @"called": selector ?: NSNull.null, @"instances": out };
     }];
 
     FLEX_CMD("references") {

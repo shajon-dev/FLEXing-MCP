@@ -8,7 +8,7 @@ from pydantic import Field
 
 from errors import BridgeError
 from format import text
-from params import App, limit
+from params import Address, App, limit
 from tools._base import Reply, ask, guarded
 
 
@@ -52,11 +52,23 @@ def register(mcp: MCPServer) -> None:
         # validation_alias, not alias: the SDK calls the tool with each field's
         # `alias` where one is set, and `class=` is a syntax error in Python.
         klass: Annotated[str, Field(validation_alias="class", description="Exact class name.")],
+        call: Annotated[
+            str | None,
+            Field(
+                description=(
+                    "A no-argument selector to send to every instance, with the "
+                    "value returned beside each one. Turns one question about "
+                    "twenty instances into one call instead of twenty."
+                )
+            ),
+        ] = None,
         limit: Annotated[int | None, limit(50)] = None,
         app: App = None,
     ) -> Reply:
         """Every live instance of a class, found by walking the heap: the way to get an address for a model object, a singleton or a cache that nothing in the view tree points at. Only sees the malloc zones FLEX walks, so a system or out-of-process class can come back empty even though it exists."""  # noqa: E501
-        return text(ask(app, "instances", timeout=60.0, limit=limit, extra={"class": klass}))
+        return text(
+            ask(app, "instances", timeout=60.0, limit=limit, call=call, extra={"class": klass})
+        )
 
     @mcp.tool()
     @guarded
@@ -85,3 +97,16 @@ def register(mcp: MCPServer) -> None:
     ) -> Reply:
         """Instance counts and approximate bytes per class across the heap, biggest first. Take one before and one after the suspect flow: a class whose count only goes up is your leak."""  # noqa: E501
         return text(ask(app, "heap_summary", timeout=60.0, limit=limit))
+
+    @mcp.tool()
+    @guarded
+    def probe_keys(
+        names: Annotated[
+            list[str],
+            Field(description="The keys to try, e.g. ['__typename', 'items', 'content']."),
+        ],
+        address: Address = None,
+        app: App = None,
+    ) -> Reply:
+        """Try a list of keys on one object and find out which ones it answers. For a model that declares no properties and no methods, which is what generated GraphQL types look like, guessing a key is the only way in, and guessing one per call is six calls to learn nothing. This reports `answered` with each value and `refused` with the reason, in one call. Reach for inspect_class or element_details first when the class does declare its members."""  # noqa: E501
+        return text(ask(app, "probe", names=names, address=address))

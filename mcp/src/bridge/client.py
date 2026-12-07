@@ -56,6 +56,21 @@ def call(
     return reply.get("result")
 
 
+def _app_is_gone(port: int, where: str) -> str:
+    """A bridge that stops answering has almost always gone with its app, and the
+    port it held is the one thing that does not survive a relaunch. Saying
+    "closed without replying" sends the reader after a transport fault instead.
+    """
+    from bridge.discovery import forget
+
+    forget()
+    return (
+        f"the app on port {port} stopped answering ({where}). It was most likely "
+        "relaunched or reinstalled, which moves its port. Call list_apps to get "
+        "the current one; the scan cache has been dropped already"
+    )
+
+
 def _send(address: str, port: int, payload: dict, timeout: float) -> dict:
     where = f"{address}:{port}"
     line = (json.dumps(payload) + "\n").encode()
@@ -67,7 +82,7 @@ def _send(address: str, port: int, payload: dict, timeout: float) -> dict:
             while b"\n" not in buffer:
                 piece = sock.recv(_CHUNK)
                 if not piece:
-                    raise TransportError(f"{where} closed without replying")
+                    raise TransportError(_app_is_gone(port, where))
                 buffer += piece
     except TimeoutError as exc:
         raise TransportError(f"timed out after {timeout}s talking to {where}") from exc

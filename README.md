@@ -11,7 +11,7 @@
     <a href="LICENSE-GPL"><img alt="Server license" src="https://img.shields.io/badge/MCP%20server-GPL--3.0-blue.svg?style=flat-square"></a>
     <img alt="Platform" src="https://img.shields.io/badge/Platform-iOS%2015.0%2B-lightgrey.svg?style=flat-square">
     <img alt="Python" src="https://img.shields.io/badge/Python-3.11%2B-3776ab.svg?style=flat-square">
-    <img alt="MCP tools" src="https://img.shields.io/badge/MCP%20tools-29-success.svg?style=flat-square">
+    <img alt="MCP tools" src="https://img.shields.io/badge/MCP%20tools-30-success.svg?style=flat-square">
   </p>
 </div>
 
@@ -42,8 +42,9 @@
     <tr><td><code>call_method</code>, invoke a selector with arguments</td></tr>
     <tr><td><code>tap</code>, fire a view's own action at a point or on an element</td></tr>
     <tr><td><code>watch_property</code>, what keeps changing a property, and the stack of whoever set it</td></tr>
-    <tr><td nowrap rowspan="4">🧬 <b>Runtime and heap</b></td><td><code>inspect_class</code>, methods, properties, ivars, protocols, superclass chain, instance size and owning image; each section capped and reporting what it cut</td></tr>
-    <tr><td><code>find_instances</code>, every live object of a class</td></tr>
+    <tr><td nowrap rowspan="5">🧬 <b>Runtime and heap</b></td><td><code>inspect_class</code>, methods, properties, ivars, protocols, superclass chain, instance size and owning image; each section capped and reporting what it cut</td></tr>
+    <tr><td><code>find_instances</code>, every live object of a class, optionally calling a selector on each</td></tr>
+    <tr><td><code>probe_keys</code>, which of a list of keys an object actually answers</td></tr>
     <tr><td><code>find_references</code>, what is holding an address alive</td></tr>
     <tr><td><code>heap_summary</code>, what the app is actually made of, by count</td></tr>
     <tr><td nowrap rowspan="4">🗄️ <b>App state</b></td><td><code>user_defaults</code>, read, write and remove, with substring search for a feature flag</td></tr>
@@ -174,7 +175,7 @@ Wi-Fi needs a token, because otherwise anyone on that network could read and wri
 ```text
 ├── libflex
 │   ├── FLEXBridge.{h,m}          # The listener: socket, framing, token, command registry
-│   ├── FLEXBridgeCommands.m      # All 30 bridge commands, each a FLEX_CMD("name") block
+│   ├── FLEXBridgeCommands.m      # All 31 bridge commands, each a FLEX_CMD("name") block
 │   ├── FLEXBridgePreview.{h,m}   # The on-device overlay that outlines a selected view
 │   ├── libFLEX.x                 # A %ctor that starts the bridge
 │   └── FLEX                      # Upstream submodule, a pin, never edited here
@@ -187,7 +188,7 @@ Wi-Fi needs a token, because otherwise anyone on that network could read and wri
 │   │   ├── format.py             # Reply shaping and the size ceiling
 │   │   ├── params.py             # The shared parameter vocabulary every tool draws on
 │   │   ├── bridge/               # discovery (the port scan), client (the socket), transport (iproxy)
-│   │   └── tools/                # The 29 MCP tools, grouped by area; __init__.py is the registry
+│   │   └── tools/                # The 30 MCP tools, grouped by area; __init__.py is the registry
 │   └── tests                     # Registry contracts, the layering rule, two-device port
 │                                 # arithmetic, and the whole server over real stdio
 ├── build.py                      # The one build-and-verify loop
