@@ -101,6 +101,19 @@ def register(mcp: MCPServer) -> None:
         ] = None,
         risky_getters: RiskyGetters = None,
         app: App = None,
+        sections: Annotated[
+            str | None,
+            Field(
+                description=(
+                    "Comma-separated sections to return, instead of all of them: "
+                    "geometry, flags, hierarchy, autoLayout, accessibility, layer, "
+                    "control, gestureRecognizers, responderChain, members. The "
+                    "address, class and description always come back. Use it to "
+                    "make this usable in a loop: the full reply runs past a "
+                    "hundred lines for a plain container, most of it autoLayout."
+                )
+            ),
+        ] = None,
     ) -> Reply:
         """Everything FLEX's ⓘ button shows for one element, for any address: it opens that very page on the device and answers with both its own reading and the rows that page is listing: geometry, layer, flags, accessibility, Auto Layout, gestures, the view-controller and responder chains, and live property and ivar values.
 
@@ -120,6 +133,7 @@ def register(mcp: MCPServer) -> None:
                 info_page=info_page,
                 info_rows=info_rows,
                 risky_getters=risky_getters,
+                sections=sections,
             )
         )
 

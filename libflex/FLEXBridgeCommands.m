@@ -1662,11 +1662,38 @@ static NSArray *FLEXBridgeConstraintStrings(UIView *view) {
 
 /// Everything about one element in a single reply, so an agent does not have to
 /// chain six calls to understand what it is looking at.
+/// Keeps only the sections asked for, plus the few that say what the reply is
+/// about. The whole thing runs past a hundred lines for a plain container, most
+/// of it Auto Layout, which makes it unusable in a loop.
+static NSDictionary *FLEXBridgeOnlySections(NSMutableDictionary *out, NSString *wanted) {
+    if (!wanted.length) {
+        return out;
+    }
+    NSMutableSet *keep = [NSMutableSet setWithArray:@[
+        @"address", @"class", @"isClass", @"description", @"flexDescription"
+    ]];
+    for (NSString *name in [wanted componentsSeparatedByString:@","]) {
+        NSString *trimmed = [name stringByTrimmingCharactersInSet:
+            NSCharacterSet.whitespaceAndNewlineCharacterSet];
+        if (trimmed.length) {
+            [keep addObject:trimmed];
+        }
+    }
+    for (NSString *key in out.allKeys) {
+        if (![keep containsObject:key]) {
+            [out removeObjectForKey:key];
+        }
+    }
+    out[@"sections"] = [wanted componentsSeparatedByString:@","];
+    return out;
+}
+
 static NSDictionary *FLEXBridgeDetails(id object, NSDictionary *args) {
     NSMutableDictionary *out = [FLEXBridgeDescribe(object, args) mutableCopy];
+    NSString *sections = FLEXBridgeString(args, @"sections");
 
     if (![object isKindOfClass:UIView.class]) {
-        return out;
+        return FLEXBridgeOnlySections(out, sections);
     }
     UIView *view = object;
 
@@ -1789,10 +1816,52 @@ static NSDictionary *FLEXBridgeDetails(id object, NSDictionary *args) {
     }
     out[@"responderChain"] = responders;
 
-    return out;
+    return FLEXBridgeOnlySections(out, sections);
 }
 
 #pragma mark - Registration
+
+#pragma mark - Watching a property
+
+/// KVO rather than a swizzled setter: it carries every property type without a
+/// per-signature trampoline, and its callback runs on the thread that made the
+/// change, so the stack is the caller's. That is the half of "what moved this"
+/// that nothing else here can answer.
+///
+/// The subject is held strongly on purpose. KVO raises if an observed object is
+/// deallocated while an observer is still registered, and keeping a view alive
+/// until `stop` is a far smaller problem than crashing the app under debug.
+@interface FLEXBridgeWatcher : NSObject
+@property (nonatomic, strong) id subject;
+@property (nonatomic, copy) NSString *keyPath;
+@property (nonatomic, strong) NSMutableArray *changes;
+@end
+
+@implementation FLEXBridgeWatcher
+
+- (void)observeValueForKeyPath:(NSString *)keyPath
+                      ofObject:(id)object
+                        change:(NSDictionary *)change
+                       context:(void *)context {
+    if (self.changes.count >= 200) {
+        [self.changes removeObjectAtIndex:0];
+    }
+    // Frame 0 is this method and the next few are KVO's own machinery; the
+    // caller starts after them.
+    NSArray<NSString *> *stack = NSThread.callStackSymbols;
+    NSMutableArray<NSString *> *caller = [NSMutableArray new];
+    for (NSUInteger i = 4; i < MIN(stack.count, (NSUInteger)14); i++) {
+        [caller addObject:stack[i]];
+    }
+    [self.changes addObject:@{
+        @"at": [NSDate.date description] ?: @"",
+        @"old": FLEXBridgeSummarize(change[NSKeyValueChangeOldKey], 1) ?: NSNull.null,
+        @"new": FLEXBridgeSummarize(change[NSKeyValueChangeNewKey], 1) ?: NSNull.null,
+        @"caller": caller
+    }];
+}
+
+@end
 
 void FLEXBridgeRegisterCommands(FLEXBridge *bridge) {
     __weak FLEXBridge *weakBridge = bridge;
@@ -2372,6 +2441,104 @@ void FLEXBridgeRegisterCommands(FLEXBridge *bridge) {
             @"frameInWindow": FLEXBridgeRectDict([view convertRect:view.bounds toView:nil]),
             @"chain": chain
         };
+    }];
+
+    FLEX_CMD("watch") {
+        static NSMutableDictionary<NSString *, FLEXBridgeWatcher *> *watchers = nil;
+        static dispatch_once_t watchOnce;
+        dispatch_once(&watchOnce, ^{ watchers = [NSMutableDictionary new]; });
+
+        NSString *action = FLEXBridgeString(args, @"action") ?: @"start";
+
+        if ([action isEqualToString:@"list"]) {
+            NSMutableArray *open = [NSMutableArray new];
+            for (NSString *key in watchers) {
+                [open addObject:@{ @"watch": key,
+                                   @"changes": @(watchers[key].changes.count) }];
+            }
+            return @{ @"watching": open };
+        }
+
+        NSString *name = FLEXBridgeString(args, @"name");
+        if (!name.length) {
+            *error = FLEXBridgeError(@"watch needs name, the property to watch");
+            return nil;
+        }
+        id target = FLEXBridgeTarget(args, error);
+        if (*error) {
+            return nil;
+        }
+        NSString *key = [NSString stringWithFormat:@"%@/%@",
+                         FLEXBridgeAddress(target) ?: @"?", name];
+
+        if ([action isEqualToString:@"start"]) {
+            if (watchers[key]) {
+                return @{ @"watch": key, @"already": @YES,
+                          @"changes": @(watchers[key].changes.count) };
+            }
+            FLEXBridgeWatcher *watcher = [FLEXBridgeWatcher new];
+            watcher.subject = target;
+            watcher.keyPath = name;
+            watcher.changes = [NSMutableArray new];
+            @try {
+                [target addObserver:watcher
+                         forKeyPath:name
+                            options:NSKeyValueObservingOptionOld | NSKeyValueObservingOptionNew
+                            context:NULL];
+            } @catch (NSException *trouble) {
+                *error = FLEXBridgeError(@"cannot watch '%@' on %@: %@", name,
+                                         NSStringFromClass([target class]),
+                                         trouble.reason ?: @"not observable");
+                return nil;
+            }
+            watchers[key] = watcher;
+            return @{
+                @"watch": key,
+                @"class": NSStringFromClass([target class]),
+                @"note": @"watching. Call again with action=read for the changes and "
+                          "who made them, and action=stop when done: the object is "
+                          "held alive until you do. A write that bypasses the setter, "
+                          "such as a direct ivar store or layout touching the backing "
+                          "store, does not notify and will not appear"
+            };
+        }
+
+        FLEXBridgeWatcher *watcher = watchers[key];
+        if (!watcher) {
+            *error = FLEXBridgeError(@"not watching '%@' on that object; "
+                                      "action=start first", name);
+            return nil;
+        }
+
+        if ([action isEqualToString:@"read"]) {
+            NSInteger limit = FLEXBridgeInt(args, @"limit", 50);
+            NSArray *recent = watcher.changes.count > (NSUInteger)limit
+                ? [watcher.changes subarrayWithRange:
+                   NSMakeRange(watcher.changes.count - limit, limit)]
+                : [watcher.changes copy];
+            return @{
+                @"watch": key, @"total": @(watcher.changes.count),
+                @"changes": recent,
+                @"note": watcher.changes.count ? @""
+                    : @"no change recorded yet. Reproduce what moves it, then read "
+                       "again; a write that bypasses the setter never notifies"
+            };
+        }
+
+        if ([action isEqualToString:@"stop"]) {
+            @try {
+                [watcher.subject removeObserver:watcher forKeyPath:watcher.keyPath];
+            } @catch (NSException *trouble) {
+                // Already gone is the outcome we wanted.
+            }
+            NSUInteger seen = watcher.changes.count;
+            watcher.subject = nil;
+            [watchers removeObjectForKey:key];
+            return @{ @"watch": key, @"stopped": @YES, @"changes": @(seen) };
+        }
+
+        *error = FLEXBridgeError(@"action must be start, read, stop or list");
+        return nil;
     }];
 
     FLEX_CMD("classes") {

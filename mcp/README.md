@@ -156,7 +156,7 @@ over. To make it the default for later sessions, set it in the MCP server's envi
 
 ## Tools
 
-28 of them, grouped by the question they answer. Each one answers a whole
+29 of them, grouped by the question they answer. Each one answers a whole
 question: `select_element` hands back the element, the stack of views under it
 and every property, geometry, constraint and action in a single reply, rather
 than making an agent chain four calls to assemble the same thing.
@@ -169,7 +169,7 @@ than making an agent chain four calls to assemble the same thing.
 
 **Finding an element**: `find_views`, `hit_test`
 
-**Changing the app**: `get_property`, `set_property`, `call_method`, `tap`
+**Changing the app**: `get_property`, `set_property`, `call_method`, `tap`, `watch_property`
 
 **Runtime and heap**: `inspect_class`, `find_instances`, `find_references`, `heap_summary`
 

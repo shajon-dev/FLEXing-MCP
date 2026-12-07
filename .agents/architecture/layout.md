@@ -8,7 +8,7 @@ the app and one on the Mac.
 
 - `libflex/FLEXBridge.{h,m}` the listener: socket, framing, token, handler
   registry.
-- `libflex/FLEXBridgeCommands.m` every command (28 of them, each a
+- `libflex/FLEXBridgeCommands.m` every command (30 of them, each a
   `FLEX_CMD("name")` block). It runs **in process**, so it has the real UIKit
   tree, the ObjC runtime and the heap.
 - `libflex/FLEXBridgePreview.{h,m}` the on-device overlay that outlines a
@@ -23,7 +23,7 @@ for sideloading.
 
 ## On the Mac: `mcp/`
 
-- `mcp/src/tools/*.py` the 28 MCP tools, grouped by area; `tools/__init__.py` is
+- `mcp/src/tools/*.py` the 29 MCP tools, grouped by area; `tools/__init__.py` is
   the registry, and `tools/_base.py` the `ask` / `guarded` plumbing every tool
   shares.
 - `mcp/src/bridge/` the port scan (`discovery.py`), the socket (`client.py`) and

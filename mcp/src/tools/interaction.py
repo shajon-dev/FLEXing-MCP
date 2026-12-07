@@ -83,3 +83,23 @@ def register(mcp: MCPServer) -> None:
     ) -> Reply:
         """Fire a view's own action, by address or at a screen point. One action by default: a UIControl's, else a single-tap recognizer, never a long press. The reply's `candidates` lists everything that could have fired, best first; pass all=true to fire them all, or dry_run=true to see them without firing. This is NOT a real touch: nothing goes through the touch system, so highlight states, hit-testing and anything reading UIEvent are bypassed. For genuine input, drive the app with a WebDriverAgent-based tool and use this server to inspect what happened."""  # noqa: E501
         return text(ask(app, "tap", address=address, x=x, y=y, all=all, dry_run=dry_run))
+
+    @mcp.tool()
+    @guarded
+    def watch_property(
+        name: Annotated[
+            str,
+            Field(description="The property to watch, e.g. hidden, alpha, frame."),
+        ],
+        action: Annotated[
+            Literal["start", "read", "stop", "list"] | None,
+            Field(description="Default start."),
+        ] = None,
+        address: Address = None,
+        limit: Annotated[
+            int | None, Field(description="Changes to return on read. Default 50.")
+        ] = None,
+        app: App = None,
+    ) -> Reply:
+        """Watch one property on one live object and find out what keeps changing it. `start`, reproduce the behaviour, then `read`: each change comes back with its old and new value and the symbolicated stack of whoever set it, which is the half of "what moved this" nothing else here answers. Use it when a view you hid comes back, or a frame is overwritten after layout. `stop` when done, because the object is held alive until you do. Two real limits: a write that bypasses the setter, such as a direct ivar store, does not notify; and a property the class does not make observable is refused rather than silently recording nothing."""  # noqa: E501
+        return text(ask(app, "watch", action=action, name=name, address=address, limit=limit))

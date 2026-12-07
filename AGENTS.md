@@ -51,7 +51,7 @@ there rather than here.
 
 - `make` must compile the tweak, and `make -C libflex` the dylib.
 - `cd mcp && uv run pytest` must pass every check. It runs the server over real
-  stdio against a fake bridge: 28 tools declared, schemas well formed, replies
+  stdio against a fake bridge: 29 tools declared, schemas well formed, replies
   framed, oversized replies reported rather than truncated.
 - `ruff check .` and `ruff format --check .` from the repo root must be clean.
   One `ruff.toml` at the root covers `build.py` and `mcp/` both, so run it from
