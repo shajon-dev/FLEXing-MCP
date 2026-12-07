@@ -27,20 +27,21 @@
     </tr>
   </thead>
   <tbody>
-    <tr><td nowrap rowspan="4">🔍 <b>Read the UI</b></td><td><code>view_hierarchy</code>, the real view tree, with a node budget so a deep screen cannot flood the reply</td></tr>
+    <tr><td nowrap rowspan="5">🔍 <b>Read the UI</b></td><td><code>view_hierarchy</code>, the real view tree, with a node budget so a deep screen cannot flood the reply, and <code>hiddenOmitted</code> when it left nodes out</td></tr>
+    <tr><td><b>ComponentKit aware</b>: every node in a CK subtree names the component mounted in it, read out of <code>-mountedLayout</code>, so twenty levels of <code>UIView</code> stop being anonymous</td></tr>
     <tr><td><code>view_controllers</code>, the controller tree, the top controller, and every window</td></tr>
     <tr><td><code>accessibility_tree</code>, labels, traits and values as VoiceOver sees them</td></tr>
     <tr><td><code>screenshot</code>, an in-app render, scaled and re-encoded before it leaves the device</td></tr>
-    <tr><td nowrap rowspan="6">🎯 <b>Find an element</b></td><td><code>find_views</code>, by class, accessibility id, text or type, anywhere in the tree</td></tr>
+    <tr><td nowrap rowspan="6">🎯 <b>Find an element</b></td><td><code>find_views</code>, by class, accessibility id, text or type, anywhere in the tree or under one element, with <code>exact</code> when a substring is too loose and a real <code>total</code> when the reply is truncated</td></tr>
     <tr><td><code>hit_test</code>, the whole stack of views under a point, deepest last</td></tr>
     <tr><td><code>select_element</code>, the element, the stack beneath it, and every property, geometry, constraint and action in one reply</td></tr>
-    <tr><td><code>element_details</code>, the ⓘ page for an address, opened on the phone as you read it</td></tr>
+    <tr><td><code>element_details</code>, the ⓘ page for an address, opened on the phone as you read it, by <code>sections</code> when the whole dump is too much</td></tr>
     <tr><td><code>current_selection</code>, what is selected now, and the explorer's state</td></tr>
     <tr><td><code>why_not_visible</code>, the first ancestor that hides an element, or what is covering it</td></tr>
     <tr><td nowrap rowspan="5">✍️ <b>Read and write live</b></td><td><code>get_property</code>, any property, including those only a getter can produce</td></tr>
     <tr><td><code>set_property</code>, write to a live object and watch the app react</td></tr>
     <tr><td><code>call_method</code>, invoke a selector with arguments</td></tr>
-    <tr><td><code>tap</code>, fire a view's own action at a point or on an element</td></tr>
+    <tr><td><code>tap</code>, fire a view's own action at a point or on an element: one action, not every recognizer, with <code>dry_run</code> to see first</td></tr>
     <tr><td><code>watch_property</code>, what keeps changing a property, and the stack of whoever set it</td></tr>
     <tr><td nowrap rowspan="5">🧬 <b>Runtime and heap</b></td><td><code>inspect_class</code>, methods, properties, ivars, protocols, superclass chain, instance size and owning image; each section capped and reporting what it cut</td></tr>
     <tr><td><code>find_instances</code>, every live object of a class, optionally calling a selector on each</td></tr>
@@ -48,15 +49,16 @@
     <tr><td><code>find_references</code>, what is holding an address alive</td></tr>
     <tr><td><code>heap_summary</code>, what the app is actually made of, by count</td></tr>
     <tr><td nowrap rowspan="4">🗄️ <b>App state</b></td><td><code>user_defaults</code>, read, write and remove, with substring search for a feature flag</td></tr>
-    <tr><td><code>browse_files</code>, the app container, including its databases</td></tr>
+    <tr><td><code>browse_files</code>, the app container and its databases, and the shared App Group containers a tweak's own log usually lives in</td></tr>
     <tr><td><code>network_log</code>, requests FLEX recorded, with bodies</td></tr>
-    <tr><td><code>syslog</code>, the app's own log stream, filtered</td></tr>
+    <tr><td><code>syslog</code>, the app's own log stream, filtered by text or sender, and honest about what it cannot carry</td></tr>
     <tr><td nowrap rowspan="2">📱 <b>On-device output</b></td><td><code>preview</code>, outline any element on the phone, captioned with the command that found it</td></tr>
     <tr><td><code>flex_explorer</code>, FLEX's own tree and ⓘ pages, opened, searched and closed by command</td></tr>
-    <tr><td nowrap rowspan="4">🔌 <b>Devices</b></td><td><code>list_apps</code>, every app with a bridge open, on every attached device</td></tr>
+    <tr><td nowrap rowspan="5">🔌 <b>Devices</b></td><td><code>list_apps</code>, every app with a bridge open, on every attached device</td></tr>
     <tr><td><code>app_info</code>, bundle id, pid, hardware model, iOS version, screen, window count</td></tr>
     <tr><td><code>enable_wifi</code> / <code>disable_wifi</code>, switch transport without a cable</td></tr>
-    <tr><td>Several phones at once: each gets its own <code>iproxy</code> and its own block of 16 Mac ports, and the pairing is remembered so a port stays that phone's port</td></tr>
+    <tr><td>Several phones at once: each gets its own <code>iproxy</code> and its own block of 16 Mac ports, remembered between runs</td></tr>
+    <tr><td>Name an app as <code>bundle@udid</code>: a port is not only unstable across launches but reused, so a stale one can point at a different app</td></tr>
   </tbody>
 </table>
 

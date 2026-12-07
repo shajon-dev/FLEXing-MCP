@@ -126,9 +126,13 @@ but the pairing.
 identifier (`iPhone17,2`). Use `hardware`, not `deviceModel`: since iOS 16 a sandboxed app is
 handed the generic `"iPhone"` for both `deviceModel` and `deviceName`.
 
-Every tool's `app` argument takes a bundle id, an app name, a UDID or a port. The same app on
-two phones can only be told apart by its port, and asking for it by bundle id is refused with
-both candidates named rather than answered by whichever phone replied first.
+Every tool's `app` argument takes a bundle id, an app name, a UDID, a port, or `bundle@udid`
+for the same app on two phones. A bare bundle id that matches both is refused with the
+candidates named rather than answered by whichever phone replied first.
+
+Prefer `bundle@udid` to a port. The bridge binds the first free port in the block at launch, so
+a port belongs to a launch rather than to an app, and a port freed by one app is handed to the
+next: a stale one can land on a different app entirely, and every reply will look plausible.
 
 ## USB or Wi-Fi
 
@@ -176,6 +180,10 @@ than making an agent chain four calls to assemble the same thing.
 **App state**: `user_defaults`, `browse_files`, `network_log`, `syslog`
 
 **The device's screen**: `preview`, `flex_explorer`
+
+In a ComponentKit app the tree is mostly unnamed `CKComponentHostingView` boxes, so every node
+under one carries the component actually mounted in it, read out of that view's own
+`-mountedLayout`.
 
 ### The phone is an output
 
