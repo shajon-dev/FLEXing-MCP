@@ -271,6 +271,8 @@ static id FLEXBridgeTarget(NSDictionary *args, NSError **error) {
 #pragma mark - Value serialization
 
 static id FLEXBridgeSummarize(id value, NSInteger depth);
+/// Defined with the signal guard further down; needed here to call into CK.
+static id FLEXBridgeSafeValue(id (^read)(void));
 
 /// One case-insensitive substring test, used by every command that searches.
 static BOOL FLEXBridgeMatches(NSString *haystack, NSString *needle) {
@@ -530,12 +532,60 @@ typedef struct {
 } FLEXBridgeWalk;
 
 /// ComponentKit mounts and unmounts plain UIViews, so twenty levels of UIView
-/// inside UIView tell you nothing about who owns them or what will reset them.
-/// The class prefix is all the bridge can know without CK's headers, and even
-/// that changes how the tree reads.
+/// inside UIView say nothing about who owns them or what will reset them.
+///
+/// A hosting view is one conforming to CKInspectableView, which is the test CK
+/// itself uses; the class prefix is kept only for a hosting view that does not
+/// conform.
 static BOOL FLEXBridgeIsComponentKitClass(Class cls) {
+    Protocol *inspectable = NSProtocolFromString(@"CKInspectableView");
+    if (inspectable && [cls conformsToProtocol:inspectable]) {
+        return YES;
+    }
     NSString *name = NSStringFromClass(cls);
     return [name hasPrefix:@"CK"] || [name hasPrefix:@"FBComponent"];
+}
+
+/// The class of the component mounted in this view, or nil.
+///
+/// -mountedLayout returns RCLayout, whose first field is the component:
+///   {RCLayout=@{CGSize=dd}{shared_ptr<const std::vector<RCLayoutChild>>=...}@}
+/// Forty-eight bytes, so it comes back indirectly and NSInvocation has to do
+/// the call. The encoding is checked before the pointer is read: if CK reorders
+/// that struct, saying nothing is right and guessing would hand back whatever
+/// now sits in the first slot. The component is not retained by the view, so it
+/// is validated before being messaged and nothing is kept.
+static NSString *FLEXBridgeMountedComponent(UIView *view) {
+    SEL mounted = NSSelectorFromString(@"mountedLayout");
+    if (![view respondsToSelector:mounted]) {
+        return nil;
+    }
+    NSMethodSignature *signature = [view methodSignatureForSelector:mounted];
+    const char *encoding = signature.methodReturnType;
+    if (!encoding || strncmp(encoding, "{RCLayout=@", 11) != 0 ||
+        signature.methodReturnLength < sizeof(void *)) {
+        return nil;
+    }
+
+    return FLEXBridgeSafeValue(^id{
+        NSInvocation *call = [NSInvocation invocationWithMethodSignature:signature];
+        call.selector = mounted;
+        call.target = view;
+        [call invoke];
+
+        void *buffer = calloc(1, signature.methodReturnLength);
+        if (!buffer) {
+            return nil;
+        }
+        [call getReturnValue:buffer];
+        void *first = *(void **)buffer;
+        free(buffer);
+
+        if (!first || !FLEXPointerIsValidObjcObject(first)) {
+            return nil;
+        }
+        return NSStringFromClass([(__bridge id)first class]);
+    });
 }
 
 static NSDictionary *FLEXBridgeViewNode(UIView *view, NSInteger depth, FLEXBridgeWalk *walk) {
@@ -589,7 +639,11 @@ static NSDictionary *FLEXBridgeViewNode(UIView *view, NSInteger depth, FLEXBridg
     NSString *outerOwner = walk->ckOwner;
     if (FLEXBridgeIsComponentKitClass(view.class)) {
         node[@"componentRoot"] = @YES;
-        walk->ckOwner = NSStringFromClass(view.class);
+        NSString *component = FLEXBridgeMountedComponent(view);
+        if (component) {
+            node[@"mountedComponent"] = component;
+        }
+        walk->ckOwner = component ?: NSStringFromClass(view.class);
     }
     if (walk->ckOwner) {
         node[@"componentOwner"] = walk->ckOwner;
