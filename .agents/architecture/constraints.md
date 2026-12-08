@@ -47,3 +47,6 @@ running **inside** the app; the Mac side is in
   a mark found on the way in is the only evidence that the last walk never came
   back, and the four commands that walk the list (`classes`, `instances`,
   `references`, `heap_summary`) refuse until the caller passes `force`.
+  **SpringBoard is refused outright**, before any mark: the walk aborted it on
+  an iPhone SE and the phone crash-looped into safe mode, so that process never
+  gets the one free attempt the others do.

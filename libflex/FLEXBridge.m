@@ -137,7 +137,7 @@ NSError *FLEXBridgeError(NSString *format, ...) {
 
 /// SpringBoard is the one UIKit process iOS does not recycle, so it is where an
 /// address that has to stay valid belongs.
-static BOOL FLEXBridgeHostsDirectory(void) {
+BOOL FLEXBridgeHostsDirectory(void) {
     return [NSBundle.mainBundle.bundleIdentifier isEqualToString:@"com.apple.springboard"];
 }
 

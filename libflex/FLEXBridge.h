@@ -51,6 +51,11 @@ typedef id _Nullable (^FLEXBridgeHandler)(NSDictionary *args, NSError *__autorel
 /// Defined in FLEXBridgeCommands.m
 void FLEXBridgeRegisterCommands(FLEXBridge *bridge);
 
+/// Whether this process is the one hosting the directory, which is SpringBoard.
+/// The command file needs it to refuse what would cost the whole device rather
+/// than one app.
+BOOL FLEXBridgeHostsDirectory(void);
+
 /// Shared helpers, used by the command file.
 NSError *FLEXBridgeError(NSString *format, ...) NS_FORMAT_FUNCTION(1, 2);
 

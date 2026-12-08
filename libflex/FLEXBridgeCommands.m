@@ -308,6 +308,20 @@ static NSString *FLEXBridgeClassWalkMarkPath(void) {
 /// before the walk and removed after it returns, and finding one on the way in
 /// means the last attempt never came back.
 static id FLEXBridgeGuardedClassWalk(NSDictionary *args, NSError **error, id (^walk)(void)) {
+    // SpringBoard first, because its death is not one app's: the walk aborted it
+    // on an iPhone SE and the phone crash-looped into safe mode. Every other app
+    // gets one chance and is then remembered; SpringBoard never gets the first.
+    if (FLEXBridgeHostsDirectory() && !FLEXBridgeBool(args, @"force", NO)) {
+        *error = FLEXBridgeError(
+            @"this reads every loaded class, and doing that in SpringBoard costs the "
+             "whole phone rather than one app: realizing a Swift class can abort the "
+             "process, and a SpringBoard that keeps aborting puts the device into safe "
+             "mode. Measured on an iPhone SE. Ask an ordinary app instead, or use "
+             "find_views and element_details here, which do not read the class list"
+        );
+        return nil;
+    }
+
     NSString *path = FLEXBridgeClassWalkMarkPath();
     if ([NSFileManager.defaultManager fileExistsAtPath:path] &&
         !FLEXBridgeBool(args, @"force", NO)) {
