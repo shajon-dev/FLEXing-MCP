@@ -9,7 +9,7 @@ import store
 from bridge.client import call
 from bridge.transport import ensure_transport
 from config import PORT_COUNT, PORT_FIRST, config
-from errors import BridgeError, TransportError
+from errors import BridgeError
 
 #: Long enough that a burst of tool calls scans once, short enough that bringing
 #: another app to the foreground shows up without anyone asking for a rescan.
@@ -30,7 +30,11 @@ def discover(fresh: bool = False) -> list[dict]:
     slots = ensure_transport(rescan=fresh)
     with ThreadPoolExecutor(max_workers=max(1, len(slots))) as pool:
         plans = list(pool.map(_ports, slots))
-    targets = [(slot, port) for slot, ports in zip(slots, plans, strict=True) for port in ports]
+    targets = [
+        (slot, port, known)
+        for slot, ports in zip(slots, plans, strict=True)
+        for port, known in ports
+    ]
 
     # In parallel: a block where 15 of 16 ports are silent is otherwise 15
     # timeouts in series on every call that needs an app.
@@ -55,7 +59,7 @@ def _ports(slot: dict) -> list[int]:
     whole block.
     """
     first = slot["first"]
-    whole_block = [first + offset for offset in range(PORT_COUNT)]
+    whole_block = [(first + offset, None) for offset in range(PORT_COUNT)]
     try:
         listing = call(first, "apps", {}, timeout=4.0)
     except Exception:
@@ -63,19 +67,25 @@ def _ports(slot: dict) -> list[int]:
     apps = listing.get("apps") if isinstance(listing, dict) else None
     if not isinstance(apps, list) or not apps:
         return whole_block
-    # Device ports, which are the block's own numbering; ours are offset by
-    # wherever this device's block starts.
-    on_device = [app.get("port") for app in apps if isinstance(app, dict)]
-    mapped = [first + (int(port) - PORT_FIRST) for port in on_device if isinstance(port, int)]
-    return mapped or whole_block
+    # The directory reports device ports, which are the block's own numbering;
+    # ours are offset by wherever this device's block starts. Each entry travels
+    # with its port, so a port that does not answer can still be named.
+    known = [
+        (first + (int(app["port"]) - PORT_FIRST), app)
+        for app in apps
+        if isinstance(app, dict) and isinstance(app.get("port"), int)
+    ]
+    return known or whole_block
 
 
-def _probe(target: tuple[dict, int]) -> dict | None:
-    slot, port = target
+def _probe(target: tuple[dict, int, dict | None]) -> dict | None:
+    slot, port, known = target
     try:
         info = _identify(port)
     except Exception:
-        return None  # silent port, refused connection, wrong protocol: all the same here
+        # A silent port, a refused connection and the wrong protocol are all the
+        # same thing here. A port the directory named is not: something is there.
+        return _asleep(slot, port, known)
     if not isinstance(info, dict):
         return None
     # The app reports its own port, which is the device's, not the Mac's: the
@@ -88,16 +98,36 @@ def _probe(target: tuple[dict, int]) -> dict | None:
 
 
 def _identify(port: int) -> object:
-    """A busy app is still the app. One retry, because the handler runs on the
-    main thread and a phone in a video call can leave it a second behind, and a
-    scan that drops an app is worse than a scan that takes longer.
+    """One attempt, deliberately.
+
+    A registered port that does not answer is usually a suspended app, and on a
+    phone with a few of those a retry is how a scan comes to take ten seconds.
+    An app that is merely busy is kept in the listing by _asleep instead, which
+    costs nothing.
     """
-    try:
-        return call(port, "info", {}, timeout=3.0)
-    except TransportError as exc:
-        if not exc.timed_out:
-            raise
-        return call(port, "info", {}, timeout=6.0)
+    return call(port, "info", {}, timeout=2.5)
+
+
+def _asleep(slot: dict, port: int, known: dict | None) -> dict | None:
+    """What to say about a port the directory named and nothing answered on.
+
+    iOS suspends a background app and takes its socket with it, so a scan that
+    dropped the port reported "no such app" for something the phone knows all
+    about. Naming it is also what stops an app that is only busy from flickering
+    in and out of consecutive scans.
+    """
+    if not known:
+        return None
+    return {
+        "bundleIdentifier": known.get("bundleIdentifier"),
+        "bundleName": known.get("bundleName"),
+        "pid": known.get("pid"),
+        "port": port,
+        "answering": False,
+        "note": "registered with the directory, but did not answer. iOS suspends a "
+        "background app and its socket with it: bring it to the foreground.",
+        **({"udid": slot["udid"]} if slot["udid"] else {}),
+    }
 
 
 def forget() -> None:
@@ -164,8 +194,12 @@ def resolve(hint: str | int | None = None) -> dict:
     listing = ", ".join(f"{a.get('bundleIdentifier')} (port {a['port']})" for a in apps)
 
     if hint is None or hint == "":
+        awake = [app for app in apps if app.get("answering") is not False]
         if len(apps) == 1:
-            return apps[0]
+            return _must_answer(apps[0])
+        # One app actually answering is not a choice, whatever else is registered.
+        if len(awake) == 1:
+            return awake[0]
         raise BridgeError(f"{len(apps)} apps have a bridge; pass app= one of: {listing}")
 
     needle = str(hint).lower()
@@ -182,7 +216,7 @@ def resolve(hint: str | int | None = None) -> dict:
     else:
         matches = [app for app in apps if _matches(app, needle)]
     if len(matches) == 1:
-        return matches[0]
+        return _must_answer(matches[0])
     if matches:
         # The same app on two phones: only the port tells them apart, so say so
         # rather than picking whichever device answered first.
@@ -193,6 +227,21 @@ def resolve(hint: str | int | None = None) -> dict:
             f'"{hint}" matches {len(matches)} apps. Pass app= one of these ports: {ports}'
         )
     raise BridgeError(f'No app matching "{hint}". Available: {listing}')
+
+
+def _must_answer(app: dict) -> dict:
+    """Refuse an app the directory knows but that is not answering.
+
+    Letting a tool run against it would fail on the socket a moment later, with
+    an error about the transport rather than the one thing to do about it.
+    """
+    if app.get("answering") is not False:
+        return app
+    raise BridgeError(
+        f"{app.get('bundleIdentifier') or app['port']} is registered on port {app['port']} "
+        "but is not answering. iOS suspends a background app and closes its socket: bring "
+        "it to the foreground and try again"
+    )
 
 
 def _matches(app: dict, needle: str) -> bool:

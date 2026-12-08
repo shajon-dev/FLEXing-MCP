@@ -35,14 +35,25 @@ def test_directory_decides_which_ports_are_probed(directory):
         {"bundleIdentifier": "com.apple.springboard", "port": PORT_FIRST, "pid": 70},
         {"bundleIdentifier": "com.facebook.Messenger", "port": PORT_FIRST + 7, "pid": 900},
     ]
-    assert discovery._ports({"first": PORT_FIRST}) == [PORT_FIRST, PORT_FIRST + 7]
+    assert [port for port, _ in discovery._ports({"first": PORT_FIRST})] == [
+        PORT_FIRST,
+        PORT_FIRST + 7,
+    ]
 
 
 def test_a_second_device_shifts_by_its_block(directory):
     """The directory reports device ports. Two phones bind the same ones, so the
     offset within the block is the only part that carries over."""
     directory["apps"] = [{"bundleIdentifier": "x", "port": PORT_FIRST + 7, "pid": 1}]
-    assert discovery._ports({"first": SECOND_DEVICE}) == [SECOND_DEVICE + 7]
+    assert [port for port, _ in discovery._ports({"first": SECOND_DEVICE})] == [SECOND_DEVICE + 7]
+
+
+def test_each_port_travels_with_what_the_directory_said(directory):
+    """A port that does not answer still has to be nameable, which needs the
+    registry entry to arrive beside it."""
+    entry = {"bundleIdentifier": "com.apple.Spotlight", "port": PORT_FIRST + 1, "pid": 8}
+    directory["apps"] = [entry]
+    assert discovery._ports({"first": PORT_FIRST}) == [(PORT_FIRST + 1, entry)]
 
 
 @pytest.mark.parametrize(
@@ -58,49 +69,62 @@ def test_no_usable_directory_falls_back_to_the_whole_block(directory, state):
     """An older dylib, or a phone with no tweak in SpringBoard, must keep
     working exactly as it did: probe all sixteen and see who answers."""
     directory.update(state)
-    assert discovery._ports({"first": PORT_FIRST}) == list(
-        range(PORT_FIRST, PORT_FIRST + PORT_COUNT)
-    )
+    assert discovery._ports({"first": PORT_FIRST}) == [
+        (port, None) for port in range(PORT_FIRST, PORT_FIRST + PORT_COUNT)
+    ]
 
 
 def test_a_port_the_directory_invented_is_dropped_not_crashed_on(directory):
     directory["apps"] = [{"bundleIdentifier": "x"}, {"port": "47307"}, {"port": None}]
-    assert discovery._ports({"first": PORT_FIRST}) == list(
-        range(PORT_FIRST, PORT_FIRST + PORT_COUNT)
-    )
+    assert discovery._ports({"first": PORT_FIRST}) == [
+        (port, None) for port in range(PORT_FIRST, PORT_FIRST + PORT_COUNT)
+    ]
 
 
-def test_a_busy_app_is_asked_twice_before_being_given_up_on(monkeypatch):
-    """A phone in a video call can leave the main thread a second behind, and an
-    app that drops out of one scan and back into the next is worse than a scan
-    that takes longer."""
-    tries: list[float] = []
-
-    def fake_call(port, cmd, args=None, timeout=15.0, force_usb=False):
-        tries.append(timeout)
-        if len(tries) == 1:
-            raise TransportError("timed out", timed_out=True)
-        return {"bundleIdentifier": "com.facebook.Messenger"}
-
-    monkeypatch.setattr(discovery, "call", fake_call)
-    assert discovery._identify(PORT_FIRST)["bundleIdentifier"] == "com.facebook.Messenger"
-    assert len(tries) == 2
-    assert tries[1] > tries[0]
-
-
-def test_a_silent_port_is_not_asked_twice(monkeypatch):
-    """Fifteen of sixteen ports are usually silent. Retrying those is how a scan
-    gets slow enough that an agent stops calling it."""
+def test_a_port_is_asked_once(monkeypatch):
+    """A registered port that does not answer is usually a suspended app, and a
+    phone has several. Measured on a real one: such a port holds the connection
+    open to the deadline, so a retry buys nothing and doubles every scan."""
     tries: list[int] = []
 
     def fake_call(port, cmd, args=None, timeout=15.0, force_usb=False):
         tries.append(port)
-        raise TransportError("connection refused")
+        raise TransportError("timed out", timed_out=True)
 
     monkeypatch.setattr(discovery, "call", fake_call)
     with pytest.raises(TransportError):
         discovery._identify(PORT_FIRST)
     assert len(tries) == 1
+
+
+def test_a_registered_app_that_is_asleep_is_named_not_dropped():
+    """It used to vanish from the scan, so an app the phone knows all about came
+    back as "no such app"."""
+    entry = {"bundleIdentifier": "com.apple.Spotlight", "pid": 8, "port": PORT_FIRST + 1}
+    asleep = discovery._asleep({"udid": "abc"}, PORT_FIRST + 1, entry)
+    assert asleep["answering"] is False
+    assert asleep["bundleIdentifier"] == "com.apple.Spotlight"
+    assert "foreground" in asleep["note"]
+
+
+def test_a_silent_port_nobody_claimed_stays_silent():
+    assert discovery._asleep({"udid": "abc"}, PORT_FIRST + 9, None) is None
+
+
+def test_an_app_that_is_asleep_is_refused_with_the_thing_to_do(monkeypatch):
+    asleep = {"bundleIdentifier": "com.apple.Spotlight", "port": PORT_FIRST + 1, "answering": False}
+    monkeypatch.setattr(discovery, "discover", lambda: [asleep])
+    with pytest.raises(BridgeError, match="foreground"):
+        discovery.resolve("spotlight")
+
+
+def test_the_one_app_answering_is_not_a_choice(monkeypatch):
+    """Registered but suspended apps must not turn a single live app into an
+    ambiguous one: that would make every tool need an explicit app."""
+    awake = {"bundleIdentifier": "com.facebook.Messenger", "port": PORT_FIRST + 2}
+    asleep = {"bundleIdentifier": "com.apple.Spotlight", "port": PORT_FIRST + 1, "answering": False}
+    monkeypatch.setattr(discovery, "discover", lambda: [asleep, awake])
+    assert discovery.resolve() == awake
 
 
 def test_a_reset_says_what_to_do_about_it(monkeypatch):
