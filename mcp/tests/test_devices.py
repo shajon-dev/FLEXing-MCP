@@ -38,9 +38,13 @@ def forwards(monkeypatch, tmp_path):
     """
     attached: list[str] = []
     started: dict[str, int] = {}
+    taken: set[int] = set()
 
     monkeypatch.setenv("FLEX_MCP_STATE", str(tmp_path / "devices.db"))
     monkeypatch.setattr(transport, "_devices", lambda: list(attached))
+    # Answered for real, this reaches 127.0.0.1 and so depends on whether the
+    # machine running the tests happens to have a forward up.
+    monkeypatch.setattr(transport, "_already_forwarded", lambda first: first in taken)
 
     def fake_spawn(udid, first):
         started[udid] = first
@@ -48,12 +52,12 @@ def forwards(monkeypatch, tmp_path):
 
     monkeypatch.setattr(transport, "_spawn", fake_spawn)
     transport.stop_transport()
-    yield attached, started
+    yield attached, started, taken
     transport.stop_transport()
 
 
 def test_each_device_gets_its_own_block(forwards):
-    attached, started = forwards
+    attached, started, _ = forwards
     attached[:] = ["AAA", "BBB"]
 
     slots = transport.ensure_transport(rescan=True)
@@ -64,7 +68,7 @@ def test_each_device_gets_its_own_block(forwards):
 
 
 def test_a_device_keeps_its_block_when_the_other_is_unplugged(forwards):
-    attached, started = forwards
+    attached, started, _ = forwards
     attached[:] = ["AAA", "BBB"]
     transport.ensure_transport(rescan=True)
     started.clear()
@@ -80,7 +84,7 @@ def test_a_device_keeps_its_block_when_the_other_is_unplugged(forwards):
 
 
 def test_a_block_survives_a_restart(forwards):
-    attached, started = forwards
+    attached, started, _ = forwards
     attached[:] = ["AAA", "BBB"]
     transport.ensure_transport(rescan=True)
 
@@ -95,7 +99,7 @@ def test_a_block_survives_a_restart(forwards):
 
 def test_a_pinned_device_always_takes_the_first_block(forwards, monkeypatch):
     """build.py pins one device and reports that range."""
-    attached, _ = forwards
+    attached, _, _ = forwards
     attached[:] = ["AAA", "BBB"]
     transport.ensure_transport(rescan=True)
 
@@ -109,7 +113,7 @@ def test_a_pinned_device_always_takes_the_first_block(forwards, monkeypatch):
 def test_one_phone_failing_leaves_the_other_working(forwards, monkeypatch):
     from errors import TransportError
 
-    attached, _ = forwards
+    attached, _, _ = forwards
     attached[:] = ["AAA", "BBB"]
 
     def half_broken(udid, first):
@@ -124,7 +128,7 @@ def test_one_phone_failing_leaves_the_other_working(forwards, monkeypatch):
 
 
 def test_scan_covers_every_block(forwards):
-    attached, _ = forwards
+    attached, _, _ = forwards
     attached[:] = ["AAA", "BBB"]
     transport.ensure_transport(rescan=True)
 
@@ -178,3 +182,42 @@ def test_idevice_id_is_found_beside_iproxy(tmp_path, monkeypatch):
     )
 
     assert transport._devices() == ["AAA", "BBB"]
+
+
+def test_a_block_another_process_forwards_is_used_not_fought_over(forwards):
+    """iproxy cannot share a listening port, so a child started here exits at
+    once. The port does answer though, so waiting for it to listen reports
+    success and the old code respawned a doomed process on every scan: five of
+    them in one rescan, on a Mac with another server running."""
+    attached, started, taken = forwards
+    attached[:] = ["AAA"]
+    taken.add(PORT_FIRST)
+
+    slots = transport.ensure_transport(rescan=True)
+
+    assert started == {}
+    assert slots[0]["first"] == PORT_FIRST
+    assert "already forwards" in slots[0]["shared"]
+
+
+def test_a_borrowed_block_is_not_spawned_into_on_the_next_scan(forwards):
+    attached, started, taken = forwards
+    attached[:] = ["AAA"]
+    taken.add(PORT_FIRST)
+    transport.ensure_transport(rescan=True)
+
+    transport.ensure_transport(rescan=True)
+
+    assert started == {}
+
+
+def test_the_other_device_still_gets_its_own_forward(forwards):
+    """One block being held by someone else must not stop the second phone."""
+    attached, started, taken = forwards
+    attached[:] = ["AAA", "BBB"]
+    taken.add(PORT_FIRST)
+
+    slots = transport.ensure_transport(rescan=True)
+
+    assert started == {"BBB": PORT_FIRST + PORT_COUNT}
+    assert [slot.get("shared") is not None for slot in slots] == [True, False]

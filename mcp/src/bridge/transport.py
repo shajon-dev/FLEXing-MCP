@@ -31,6 +31,10 @@ _lock = threading.Lock()
 _children: dict[str, tuple[subprocess.Popen, int]] = {}
 _slots: list[dict] = []
 
+#: Devices whose block another process already forwards, so we never started a
+#: child for them and must not keep trying to.
+_borrowed: dict[str, int] = {}
+
 #: How long to wait for iproxy to have its listeners up, and how often to look.
 _READY_TIMEOUT = 3.0
 _READY_STEP = 0.05
@@ -81,16 +85,36 @@ def _assign() -> list[dict]:
         if wanted.get(udid) != first or proc.poll() is not None:
             _kill(proc)
             del _children[udid]
+    for udid, first in list(_borrowed.items()):
+        if wanted.get(udid) != first:
+            del _borrowed[udid]
 
     slots = []
     for udid, first in wanted.items():
         error = None
-        if udid not in _children:
-            try:
-                _children[udid] = (_spawn(udid, first), first)
-            except TransportError as exc:
-                error = exc.message
-        slots.append({"udid": udid or None, "first": first, "error": error})
+        shared = _borrowed.get(udid) == first
+        if udid not in _children and not shared:
+            # Another flex-ui server, or an iproxy started by hand, already
+            # forwards this block. iproxy cannot share a listening port, so a
+            # child here would exit at once; and because the port does answer,
+            # waiting for it to listen reports success and we would respawn a
+            # doomed process on every scan. Use what is there and say so.
+            if _already_forwarded(first):
+                _borrowed[udid] = first
+                shared = True
+            else:
+                try:
+                    _children[udid] = (_spawn(udid, first), first)
+                except TransportError as exc:
+                    error = exc.message
+        slot = {"udid": udid or None, "first": first, "error": error}
+        if shared:
+            slot["shared"] = (
+                "another process on this Mac already forwards these ports, so this "
+                "server is using its forward. Run one server, or check that this "
+                "block reaches the device you expect"
+            )
+        slots.append(slot)
 
     _slots = slots
     # One phone of two failing is reported per slot and the other still works.
@@ -98,6 +122,14 @@ def _assign() -> list[dict]:
     if slots and all(slot["error"] for slot in slots):
         raise TransportError(slots[0]["error"] or "no device could be forwarded")
     return list(slots)
+
+
+def _already_forwarded(first: int) -> bool:
+    try:
+        with socket.create_connection(("127.0.0.1", first), timeout=0.3):
+            return True
+    except OSError:
+        return False
 
 
 def _iproxy() -> str:
@@ -204,6 +236,7 @@ def stop_transport() -> None:
     with _lock:
         children, _slots = list(_children.values()), []
         _children.clear()
+        _borrowed.clear()
     for proc, _ in children:
         _kill(proc)
 

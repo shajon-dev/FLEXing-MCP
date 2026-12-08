@@ -146,6 +146,7 @@ def devices() -> list[dict]:
             # named rather than being a bare UDID.
             **store.recall(slot["udid"] or ""),
             **({"error": slot["error"]} if slot["error"] else {}),
+            **({"shared": slot["shared"]} if slot.get("shared") else {}),
         }
         for slot in ensure_transport()
     ]
