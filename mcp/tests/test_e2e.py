@@ -15,7 +15,20 @@ from fake_bridge import FakeBridge
 
 def test_list_apps_discovers_the_bridge(client: StdioClient) -> None:
     found = StdioClient.payload(client.call("list_apps"))
-    assert [app["bundleIdentifier"] for app in found["apps"]] == ["dev.flexing-mcp.NOT-A-REAL-APP"]
+    answering = [app for app in found["apps"] if app.get("answering") is not False]
+    assert [app["bundleIdentifier"] for app in answering] == ["dev.flexing-mcp.NOT-A-REAL-APP"]
+
+
+def test_list_apps_names_an_app_that_is_registered_but_silent(client: StdioClient) -> None:
+    """The fake's directory names a second app on a port nothing serves, which
+    is what a suspended app looks like. It has to be listed and marked, not
+    dropped: a phone has several, and dropping them reported "no such app" for
+    something the device knows all about.
+    """
+    found = StdioClient.payload(client.call("list_apps"))
+    silent = [app for app in found["apps"] if app.get("answering") is False]
+    assert [app["bundleIdentifier"] for app in silent] == ["dev.flexing-mcp.GONE"]
+    assert "foreground" in silent[0]["note"]
 
 
 def test_list_apps_reports_wifi_transport(client: StdioClient) -> None:
