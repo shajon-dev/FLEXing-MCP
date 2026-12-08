@@ -286,6 +286,35 @@ static BOOL FLEXBridgeMatches(NSString *haystack, NSString *needle) {
 
 /// Turns any ObjC value into something JSON can carry, keeping the address so
 /// the caller can drill in with `describe`.
+/// How many objects handed back by a command stay retained.
+static const NSUInteger FLEXBridgeKeepAliveCount = 256;
+
+/// Keep an object alive long enough for the next command to use its address.
+///
+/// A command's return value is usually autoreleased, and the agent reads the
+/// reply, then sends a second command: by then the pool has drained. The
+/// address now points at freed memory, FLEXPointerIsValidObjcObject cannot tell
+/// (the isa is still intact right after a free, so the check passes) and the
+/// message kills the process. Asking SpringBoard for an LSApplicationProxy and
+/// then for its applicationType resprings the phone, which is how this was
+/// found. Capped, so it is a grace period rather than a leak, and only for what
+/// a reply actually hands out, so a hierarchy walk does not pin the tree.
+static NSString *FLEXBridgeKeepAlive(id object) {
+    static NSMutableArray *recent = nil;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ recent = [NSMutableArray new]; });
+
+    if (object && !object_isClass(object)) {
+        @synchronized (recent) {
+            [recent addObject:object];
+            if (recent.count > FLEXBridgeKeepAliveCount) {
+                [recent removeObjectsInRange:NSMakeRange(0, recent.count - FLEXBridgeKeepAliveCount)];
+            }
+        }
+    }
+    return FLEXBridgeAddress(object);
+}
+
 static id FLEXBridgeSummarize(id value, NSInteger depth) {
     if (!value) {
         return NSNull.null;
@@ -307,7 +336,7 @@ static id FLEXBridgeSummarize(id value, NSInteger depth) {
     if (depth <= 0) {
         return @{
             @"__class": NSStringFromClass([value class]),
-            @"__address": FLEXBridgeAddress(value) ?: NSNull.null
+            @"__address": FLEXBridgeKeepAlive(value) ?: NSNull.null
         };
     }
 
@@ -404,7 +433,7 @@ static id FLEXBridgeSummarize(id value, NSInteger depth) {
     BOOL isClass = object_isClass(value);
     NSMutableDictionary *out = [@{
         @"__class": isClass ? @"Class" : NSStringFromClass([value class]),
-        @"__address": FLEXBridgeAddress(value) ?: NSNull.null
+        @"__address": FLEXBridgeKeepAlive(value) ?: NSNull.null
     } mutableCopy];
     if (isClass) {
         out[@"name"] = NSStringFromClass(value);
@@ -2168,8 +2197,19 @@ void FLEXBridgeRegisterCommands(FLEXBridge *bridge) {
         }
         NSArray *callArgs = [args[@"args"] isKindOfClass:NSArray.class] ? args[@"args"] : @[];
 
-        id value = FLEXBridgeInvoke(target, selector, callArgs, error);
-        return *error ? nil : @{ @"selector": selector, @"returnValue": value };
+        // Under the signal guard, like a property read. The first thing invoking
+        // does is message the target, so an address that has gone stale since
+        // the agent was given it takes the app down here, and FLEX's validity
+        // check cannot see it coming.
+        __block NSError *failure = nil;
+        id value = FLEXBridgeSafeValue(^id{
+            return FLEXBridgeInvoke(target, selector, callArgs, &failure);
+        });
+        if (failure) {
+            *error = failure;
+            return nil;
+        }
+        return @{ @"selector": selector, @"returnValue": value };
     }];
 
     FLEX_CMD("hit_test") {
