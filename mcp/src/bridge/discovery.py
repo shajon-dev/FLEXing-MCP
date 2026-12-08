@@ -8,8 +8,8 @@ from concurrent.futures import ThreadPoolExecutor
 import store
 from bridge.client import call
 from bridge.transport import ensure_transport
-from config import PORT_COUNT, config
-from errors import BridgeError
+from config import PORT_COUNT, PORT_FIRST, config
+from errors import BridgeError, TransportError
 
 #: Long enough that a burst of tool calls scans once, short enough that bringing
 #: another app to the foreground shows up without anyone asking for a rescan.
@@ -27,15 +27,14 @@ def discover(fresh: bool = False) -> list[dict]:
         if time.monotonic() - at < _CACHE_TTL:
             return apps
 
-    targets = [
-        (slot, slot["first"] + offset)
-        for slot in ensure_transport(rescan=fresh)
-        for offset in range(PORT_COUNT)
-    ]
+    slots = ensure_transport(rescan=fresh)
+    with ThreadPoolExecutor(max_workers=max(1, len(slots))) as pool:
+        plans = list(pool.map(_ports, slots))
+    targets = [(slot, port) for slot, ports in zip(slots, plans, strict=True) for port in ports]
 
-    # In parallel, because a block where 15 of 16 ports are usually silent is
-    # otherwise 15 timeouts in series on every call that needs an app.
-    with ThreadPoolExecutor(max_workers=len(targets)) as pool:
+    # In parallel: a block where 15 of 16 ports are silent is otherwise 15
+    # timeouts in series on every call that needs an app.
+    with ThreadPoolExecutor(max_workers=max(1, len(targets))) as pool:
         found = list(pool.map(_probe, targets))
 
     apps = [app for app in found if app is not None]
@@ -44,10 +43,37 @@ def discover(fresh: bool = False) -> list[dict]:
     return apps
 
 
+def _ports(slot: dict) -> list[int]:
+    """Which ports of this device's block are worth asking.
+
+    The directory at the foot of the block is hosted by SpringBoard, so it
+    answers whether or not any app does and it knows the port of everything that
+    registered. Asking it replaces fifteen probes of silent ports, and an app
+    whose main thread is busy stays listed instead of dropping out of the scan
+    for a second and coming back. A device with nothing hosting the directory,
+    which is any device without the tweak in SpringBoard, falls back to the
+    whole block.
+    """
+    first = slot["first"]
+    whole_block = [first + offset for offset in range(PORT_COUNT)]
+    try:
+        listing = call(first, "apps", {}, timeout=4.0)
+    except Exception:
+        return whole_block
+    apps = listing.get("apps") if isinstance(listing, dict) else None
+    if not isinstance(apps, list) or not apps:
+        return whole_block
+    # Device ports, which are the block's own numbering; ours are offset by
+    # wherever this device's block starts.
+    on_device = [app.get("port") for app in apps if isinstance(app, dict)]
+    mapped = [first + (int(port) - PORT_FIRST) for port in on_device if isinstance(port, int)]
+    return mapped or whole_block
+
+
 def _probe(target: tuple[dict, int]) -> dict | None:
     slot, port = target
     try:
-        info = call(port, "info", {}, timeout=1.5)
+        info = _identify(port)
     except Exception:
         return None  # silent port, refused connection, wrong protocol: all the same here
     if not isinstance(info, dict):
@@ -59,6 +85,19 @@ def _probe(target: tuple[dict, int]) -> dict | None:
         found["udid"] = slot["udid"]
         store.remember(slot["udid"], info)
     return found
+
+
+def _identify(port: int) -> object:
+    """A busy app is still the app. One retry, because the handler runs on the
+    main thread and a phone in a video call can leave it a second behind, and a
+    scan that drops an app is worse than a scan that takes longer.
+    """
+    try:
+        return call(port, "info", {}, timeout=3.0)
+    except TransportError as exc:
+        if not exc.timed_out:
+            raise
+        return call(port, "info", {}, timeout=6.0)
 
 
 def forget() -> None:

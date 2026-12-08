@@ -20,6 +20,9 @@ class TransportError(Exception):
     """Nothing answered: the socket, iproxy, or an unparseable reply. Says
     nothing about whether the command would have worked."""
 
-    def __init__(self, message: str):
+    def __init__(self, message: str, timed_out: bool = False):
         super().__init__(message)
         self.message = message
+        #: A deadline passed, as opposed to nothing being there. The difference
+        #: decides whether trying again can help.
+        self.timed_out = timed_out

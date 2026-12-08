@@ -38,6 +38,20 @@ REPLIES: dict[str, object] = {
         "remoteAccessEnabled": True,
         "commands": ["info", "hierarchy", "screenshot"],
     },
+    # The directory SpringBoard hosts: it names itself and one app that is not
+    # really there, so the scan is tested on a listing it cannot fully probe.
+    "apps": {
+        "apps": [
+            {
+                "bundleIdentifier": "dev.flexing-mcp.NOT-A-REAL-APP",
+                "pid": 0,
+                "port": PORT_FIRST,
+                "directory": True,
+            },
+            {"bundleIdentifier": "dev.flexing-mcp.GONE", "pid": 1, "port": PORT_FIRST + 7},
+        ],
+        "directoryPort": PORT_FIRST,
+    },
     "hierarchy": {
         "roots": [
             {

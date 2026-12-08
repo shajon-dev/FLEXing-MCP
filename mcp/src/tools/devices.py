@@ -32,7 +32,7 @@ def register(mcp: MCPServer) -> None:
             ),
         ] = None,
     ) -> Reply:
-        """List every app with a FLEX bridge open, across all attached devices, with bundle id, port, UDID, hardware model and iOS version. Start here: every other tool's `app` argument takes one of these, and may be omitted when only one app is listed. Each device gets its own block of 16 ports, so the same app on two phones appears twice, once per port. A port belongs to a launch, not to an app: the bridge takes the first free one from 47300 each time it binds, so reinstalling an IPA or reopening the app can move it. Call this again after either, rather than reusing a port."""  # noqa: E501
+        """List every app with a FLEX bridge open, across all attached devices, with bundle id, port, UDID, hardware model and iOS version. Start here: every other tool's `app` argument takes one of these, and may be omitted when only one app is listed. Each device gets its own block of 16 ports, so the same app on two phones appears twice, once per port. Prefer `app=<bundle id>` or `bundle@udid` to a port: a port belongs to a launch, not to an app, and the first port of each block is a directory hosted by SpringBoard that knows where every app is now, so a bundle id keeps working across a relaunch, a crash or a jetsam while a port does not."""  # noqa: E501
         if rescan:
             forget()
         apps = discover(fresh=True)

@@ -71,6 +71,23 @@ def _app_is_gone(port: int, where: str) -> str:
     )
 
 
+def _nothing_listening(port: int, where: str, exc: OSError) -> str:
+    """iproxy accepts a connection before it asks the device, so a device port
+    with nothing behind it arrives here as a reset rather than a refusal. That is
+    the most misread error in this system: it looks like a network fault and it
+    means the app is gone.
+    """
+    from bridge.discovery import forget
+
+    forget()
+    return (
+        f"{where}: {exc}. The forward was there but nothing on the device was listening, "
+        f"so whatever held port {port} has been killed, jetsammed or relaunched onto "
+        "another port. Pass app=<bundle id> instead of a port and the device's directory "
+        "will find it; the scan cache has been dropped already"
+    )
+
+
 def _send(address: str, port: int, payload: dict, timeout: float) -> dict:
     where = f"{address}:{port}"
     line = (json.dumps(payload) + "\n").encode()
@@ -85,7 +102,11 @@ def _send(address: str, port: int, payload: dict, timeout: float) -> dict:
                     raise TransportError(_app_is_gone(port, where))
                 buffer += piece
     except TimeoutError as exc:
-        raise TransportError(f"timed out after {timeout}s talking to {where}") from exc
+        raise TransportError(
+            f"timed out after {timeout}s talking to {where}", timed_out=True
+        ) from exc
+    except (ConnectionResetError, BrokenPipeError) as exc:
+        raise TransportError(_nothing_listening(port, where, exc)) from exc
     except OSError as exc:
         raise TransportError(f"{where}: {exc}") from exc
 
