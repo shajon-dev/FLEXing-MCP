@@ -135,3 +135,15 @@ def test_select_element_contract(by_name: dict[str, dict]) -> None:
 
 def test_view_hierarchy_takes_a_root_address(by_name: dict[str, dict]) -> None:
     assert "address" in by_name["view_hierarchy"]["inputSchema"]["properties"]
+
+
+@pytest.mark.parametrize(
+    "tool", ["inspect_class", "find_instances", "find_references", "heap_summary"]
+)
+def test_class_walking_tools_offer_a_way_through(by_name: dict[str, dict], tool: str) -> None:
+    """Reading every loaded class makes iOS realize them all, and a Swift class
+    that cannot be realized aborts the app: reported from Messenger during a
+    call. The bridge refuses the next walk after one of those, so every tool
+    that can trip it needs the escape, or the refusal is permanent.
+    """
+    assert "force" in by_name[tool]["inputSchema"]["properties"]

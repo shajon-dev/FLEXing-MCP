@@ -106,6 +106,18 @@ RiskyGetters = Annotated[
     ),
 ]
 
+Force = Annotated[
+    bool | None,
+    Field(
+        description=(
+            "Read every loaded class even though that killed this app last time. "
+            "Realizing a Swift class can abort the process from inside libobjc, where "
+            "nothing can catch it, so the app records a walk that never came back and "
+            "refuses the next one until this is passed."
+        )
+    ),
+]
+
 Value = Annotated[
     object | None,
     Field(

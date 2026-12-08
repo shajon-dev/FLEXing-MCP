@@ -61,6 +61,19 @@ def test_transport_switches_both_ways_with_nothing_attached(client: StdioClient)
         client.call("transport", {"mode": "wifi", "host": "127.0.0.1", "token": TOKEN})
 
 
+def test_force_reaches_the_bridge(client: StdioClient, bridge: FakeBridge) -> None:
+    """The refusal lives in the app, so the flag is only useful if it travels."""
+    client.call("find_instances", {"class": "UIView", "force": True})
+    assert bridge.seen_args["instances"]["force"] is True
+
+
+def test_force_is_left_out_when_not_asked_for(client: StdioClient, bridge: FakeBridge) -> None:
+    """Sent as false it would read as an answer, and the bridge's own default is
+    the one thing it must not override."""
+    client.call("find_instances", {"class": "UIView"})
+    assert "force" not in bridge.seen_args["instances"]
+
+
 def test_token_is_sent_on_wifi(client: StdioClient, bridge: FakeBridge) -> None:
     """Wi-Fi is the only mode that authenticates: over USB the bridge trusts a
     loopback peer, and sending a token there would be noise."""

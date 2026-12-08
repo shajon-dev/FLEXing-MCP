@@ -191,6 +191,24 @@ To make Wi-Fi the default for later sessions, set it in the MCP server's environ
 | `FLEX_MCP_IPROXY` | Path to `iproxy`, if it isn't on `PATH`. |
 | `FLEX_MCP_STATE` | Where the device store lives. Default `~/.flexing-mcp/devices.db`. |
 
+## Reading the class list
+
+`find_instances`, `find_references`, `heap_summary` and `inspect_class` with a partial name all
+read every loaded class, and asking libobjc for that list makes it realize all of them. A Swift
+class can abort the process while being realized: it resolves a type reference lazily, the
+resolution fails, and the Swift runtime calls `abort` inside libobjc, where there is nothing to
+catch. Seen on Messenger during a video call, which loads a framework whose plugin types are
+resolved on demand.
+
+Nothing in the bridge can survive that, so it remembers it instead. The attempt is marked in the
+app's Caches directory before the walk and the mark is removed after, and a mark found on the way
+in means the last walk killed the app: the command then refuses and names the tools that answer
+the same questions without the walk. `force=true` goes ahead anyway.
+
+SpringBoard is refused without needing a mark, because it is the one process whose death is not
+one app's. Walking its class list killed it on an iPhone SE and the phone crash-looped into safe
+mode, so it never gets the single attempt every other app gets.
+
 ## Tools
 
 31 of them, grouped by the question they answer. Each one answers a whole
