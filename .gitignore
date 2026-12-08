@@ -36,3 +36,6 @@ compile_commands.json
 
 # .agents/ is deliberately absent from this file: it is the reference tree
 # behind AGENTS.md, and docs that are not committed are gone at the next clone.
+
+# local device config, never tracked
+.env
