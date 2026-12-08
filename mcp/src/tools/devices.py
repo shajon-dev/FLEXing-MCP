@@ -109,7 +109,9 @@ def register(mcp: MCPServer) -> None:
         for peer in peers:
             name = peer.get("bundleIdentifier") or str(peer["port"])
             try:
-                call(peer["port"], "set_token", {"token": token}, force_usb=force_usb)
+                # 5s, not the default 15: over Wi-Fi a phone that has gone away
+                # holds every one of these to the deadline, and a phone has ten apps.
+                call(peer["port"], "set_token", {"token": token}, 5.0, force_usb)
                 unlocked.append(name)
             except (BridgeError, TransportError) as exc:
                 refused.append(f"{name}: {exc.message}")
@@ -118,11 +120,19 @@ def register(mcp: MCPServer) -> None:
     @mcp.tool()
     @guarded
     def disable_wifi(app: App = None) -> Reply:
-        """Clear an app's Wi-Fi token and go back to USB only. Worth doing when you are finished: an unlocked bridge gives anyone on the network read and write access to that app's memory."""  # noqa: E501
-        target = resolve(app)
-        locked, refused = _share_token(target, "", force_usb=False)
-        set_wifi(None, None)
-        forget()
+        """Clear an app's Wi-Fi token and go back to USB only. Worth doing when you are finished: an unlocked bridge gives anyone on the network read and write access to that app's memory. This server ends up on USB whether or not the phone could be reached, so a phone that has gone quiet never leaves the transport half-switched."""  # noqa: E501
+        try:
+            locked, refused = _share_token(resolve(app), "", force_usb=False)
+        except (BridgeError, TransportError) as exc:
+            raise BridgeError(
+                f"could not clear the token: {exc.message}. This server is back on USB "
+                "either way, but the phone still accepts that token: the bridge keeps it "
+                "in the app's Caches directory, so it outlives a relaunch. Run this again "
+                "with the app in the foreground"
+            ) from exc
+        finally:
+            set_wifi(None, None)
+            forget()
         return text(
             {
                 "locked": locked,
