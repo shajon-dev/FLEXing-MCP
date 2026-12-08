@@ -218,14 +218,24 @@ def resolve(hint: str | int | None = None) -> dict:
         matches = [app for app in apps if _matches(app, needle)]
     if len(matches) == 1:
         return _must_answer(matches[0])
+    # A registration left behind by an earlier launch is not a second app to
+    # choose between: measured on a phone in a live call, the same bundle id was
+    # listed twice, once sleeping on the port it used to hold and once answering
+    # on the port it holds now.
+    answering = [app for app in matches if app.get("answering") is not False]
+    if len(answering) == 1:
+        return answering[0]
     if matches:
-        # The same app on two phones: only the port tells them apart, so say so
-        # rather than picking whichever device answered first.
-        ports = ", ".join(
-            f"{app['port']} ({app.get('hardware') or app.get('udid') or '?'})" for app in matches
+        # The same app on two phones: a port or bundle@udid tells them apart, so
+        # say so rather than picking whichever device answered first.
+        where = ", ".join(
+            f"{app['port']} ({app.get('hardware') or app.get('udid') or '?'}"
+            f"{'' if app.get('answering') is not False else ', not answering'})"
+            for app in matches
         )
         raise BridgeError(
-            f'"{hint}" matches {len(matches)} apps. Pass app= one of these ports: {ports}'
+            f'"{hint}" matches {len(matches)} apps. Pass app= one of these ports, '
+            f"or bundle@udid: {where}"
         )
     raise BridgeError(f'No app matching "{hint}". Available: {listing}')
 

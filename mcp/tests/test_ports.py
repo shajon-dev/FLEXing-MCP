@@ -197,3 +197,31 @@ def test_an_app_that_is_gone_entirely_is_refused_before_anything_is_sent(moved):
     with pytest.raises(BridgeError):
         _base.ask("com.facebook.Messenger", "info")
     assert moved["sent"] == []
+
+
+def test_a_stale_registration_does_not_make_a_name_ambiguous(monkeypatch):
+    """Read off a phone in a live video call: com.facebook.Messenger was listed
+    twice, sleeping on the port it used to hold and answering on the port it
+    holds now. Refusing to choose made the bundle id useless exactly when it
+    matters most."""
+    awake = {"bundleIdentifier": "com.facebook.Messenger", "port": PORT_FIRST + 8, "udid": "x"}
+    stale = {
+        "bundleIdentifier": "com.facebook.Messenger",
+        "port": PORT_FIRST + 2,
+        "udid": "x",
+        "answering": False,
+    }
+    monkeypatch.setattr(discovery, "discover", lambda: [stale, awake])
+    assert discovery.resolve("com.facebook.Messenger") == awake
+
+
+def test_the_same_app_on_two_phones_is_still_a_choice(monkeypatch):
+    here = {"bundleIdentifier": "com.facebook.Messenger", "port": PORT_FIRST, "hardware": "A"}
+    there = {
+        "bundleIdentifier": "com.facebook.Messenger",
+        "port": SECOND_DEVICE,
+        "hardware": "B",
+    }
+    monkeypatch.setattr(discovery, "discover", lambda: [here, there])
+    with pytest.raises(BridgeError, match="bundle@udid"):
+        discovery.resolve("com.facebook.Messenger")
