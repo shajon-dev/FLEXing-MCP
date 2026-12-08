@@ -2982,7 +2982,6 @@ void FLEXBridgeRegisterCommands(FLEXBridge *bridge) {
     FLEX_CMD("files") {
         NSFileManager *disk = NSFileManager.defaultManager;
         NSString *path = FLEXBridgeString(args, @"path") ?: NSHomeDirectory();
-        NSString *action = FLEXBridgeString(args, @"action") ?: @"list";
 
         BOOL isDirectory = NO;
         if (![disk fileExistsAtPath:path isDirectory:&isDirectory]) {
@@ -3035,7 +3034,11 @@ void FLEXBridgeRegisterCommands(FLEXBridge *bridge) {
                       @"matched": @(hits.count), @"entries": hits };
         }
 
-        if ([action isEqualToString:@"list"] || isDirectory) {
+        // What the path is decides what happens to it. Asking for a listing was
+        // the default, so a file pointed at by name came back as an empty
+        // directory listing: not an error, just the wrong answer, and it reads
+        // as an empty file.
+        if (isDirectory) {
             NSArray *names = [disk contentsOfDirectoryAtPath:path error:nil];
             NSMutableArray *entries = [NSMutableArray new];
             for (NSString *name in names) {

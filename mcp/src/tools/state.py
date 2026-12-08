@@ -45,9 +45,6 @@ def register(mcp: MCPServer) -> None:
             str | None,
             Field(description="Absolute path. Default the app's home directory."),
         ] = None,
-        action: Annotated[
-            Literal["list", "read"] | None, Field(description="Default list.")
-        ] = None,
         find: Annotated[
             str | None,
             Field(
@@ -64,14 +61,13 @@ def register(mcp: MCPServer) -> None:
         max_bytes: Annotated[int | None, Field(description="For read. Default 262144.")] = None,
         app: App = None,
     ) -> Reply:
-        """List a directory or read a file inside the app's sandbox, starting at its home directory. Text comes back as text, anything else as base64. For looking at the Core Data store, a plist, a downloaded JSON cache or a crash breadcrumb file. With `find` and no `path`, the app's shared App Group containers are searched as well as the home directory: a tweak's own log usually lives in one of those, and a search that skips them reports nothing for a file that is being written. The reply's `roots` says what was searched."""  # noqa: E501
+        """List a directory or read a file inside the app's sandbox, starting at its home directory; which of the two happens follows from what the path is. Text comes back as text, anything else as base64. For looking at the Core Data store, a plist, a downloaded JSON cache or a crash breadcrumb file. With `find` and no `path`, the app's shared App Group containers are searched as well as the home directory: a tweak's own log usually lives in one of those, and a search that skips them reports nothing for a file that is being written. The reply's `roots` says what was searched."""  # noqa: E501
         return text(
             ask(
                 app,
                 "files",
                 timeout=SLOW,
                 path=path,
-                action=action,
                 find=find,
                 limit=limit,
                 max_bytes=max_bytes,
