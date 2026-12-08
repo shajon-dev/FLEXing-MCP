@@ -28,7 +28,9 @@ def register(mcp: MCPServer) -> None:
                 description=(
                     "With an address, also return the chain of views above it, "
                     "outermost first, so you can see where the element sits without "
-                    "pulling the whole window. Default true."
+                    "pulling the whole window. Each step says whether ComponentKit "
+                    "mounts it and which component subtree the element is inside of. "
+                    "Default true."
                 )
             ),
         ] = None,

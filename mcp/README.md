@@ -183,7 +183,8 @@ than making an agent chain four calls to assemble the same thing.
 
 In a ComponentKit app the tree is mostly unnamed `CKComponentHostingView` boxes, so every node
 under one carries the component actually mounted in it, read out of that view's own
-`-mountedLayout`.
+`-mountedLayout`. The ancestor chain answers it too, so `view_hierarchy { address }` says which
+step CK owns without a second walk.
 
 ### The phone is an output
 

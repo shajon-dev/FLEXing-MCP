@@ -1999,25 +1999,45 @@ void FLEXBridgeRegisterCommands(FLEXBridge *bridge) {
             // above it is a dozen one-line refs and answers "what is this
             // inside of" without pulling the whole window down.
             if (FLEXBridgeBool(args, @"ancestors", YES)) {
-                // Root first, each step carrying its depth and which subview it
-                // is, so "how far down is this" is a read and not a count.
-                NSMutableArray *ancestors = [NSMutableArray new];
+                NSMutableArray<UIView *> *chain = [NSMutableArray new];
                 for (UIView *up = [target superview]; up; up = up.superview) {
-                    NSMutableDictionary *step = [(FLEXBridgeViewRef(up) ?: @{}) mutableCopy];
-                    step[@"subviewIndex"] = up.superview
-                        ? @([up.superview.subviews indexOfObject:up]) : NSNull.null;
-                    [ancestors insertObject:step atIndex:0];
+                    [chain insertObject:up atIndex:0];
                 }
-                for (NSUInteger i = 0; i < ancestors.count; i++) {
-                    ancestors[i][@"depth"] = @(i);
+                [chain addObject:(UIView *)target];
+
+                // Root first, each step carrying its depth and which subview it
+                // is, so "how far down is this" is a read and not a count. The
+                // chain is also where the ComponentKit question gets asked
+                // first, so it answers it: which step CK mounts, and which
+                // component subtree the element is therefore inside of.
+                NSMutableArray *steps = [NSMutableArray new];
+                NSString *ckOwner = nil;
+                for (NSUInteger i = 0; i < chain.count; i++) {
+                    UIView *step_view = chain[i];
+                    NSMutableDictionary *step =
+                        [(FLEXBridgeViewRef(step_view) ?: @{}) mutableCopy];
+                    step[@"depth"] = @(i);
+                    step[@"subviewIndex"] = step_view.superview
+                        ? @([step_view.superview.subviews indexOfObject:step_view])
+                        : NSNull.null;
+                    if (FLEXBridgeIsComponentKitClass(step_view.class)) {
+                        step[@"componentRoot"] = @YES;
+                        NSString *component = FLEXBridgeMountedComponent(step_view);
+                        if (component) {
+                            step[@"mountedComponent"] = component;
+                        }
+                        ckOwner = component ?: NSStringFromClass(step_view.class);
+                    }
+                    if (ckOwner) {
+                        step[@"componentOwner"] = ckOwner;
+                    }
+                    [steps addObject:step];
                 }
-                NSMutableDictionary *leaf = [(FLEXBridgeViewRef(target) ?: @{}) mutableCopy];
-                leaf[@"depth"] = @(ancestors.count);
-                leaf[@"subviewIndex"] = [target superview]
-                    ? @([[target superview].subviews indexOfObject:target]) : NSNull.null;
+                NSMutableDictionary *leaf = steps.lastObject;
+                [steps removeLastObject];
                 return @{
-                    @"roots": roots, @"ancestors": ancestors, @"self": leaf,
-                    @"depthFromRoot": @(ancestors.count),
+                    @"roots": roots, @"ancestors": steps, @"self": leaf,
+                    @"depthFromRoot": @(steps.count),
                     @"hiddenOmitted": @(walk.hiddenSkipped),
                     @"nodeBudgetLeft": @(MAX(walk.remaining, 0))
                 };
