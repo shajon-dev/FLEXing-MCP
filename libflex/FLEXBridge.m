@@ -273,7 +273,7 @@ static BOOL FLEXBridgeHostsDirectory(void) {
     int last = self.isDirectory ? 1 : FLEXBridgePortCount;
     for (int offset = first; offset < last; offset++) {
         uint16_t port = (uint16_t)(FLEXBridgePortFirst + offset);
-        int fd = [self bindPort:port];
+        int fd = [self bindPort:port reclaim:self.isDirectory];
         if (fd >= 0) {
             self.listenFD = fd;
             self.port = port;
@@ -286,12 +286,37 @@ static BOOL FLEXBridgeHostsDirectory(void) {
             return;
         }
     }
-    NSLog(@"[FLEXBridge] no free port in %d-%d, giving up",
-          FLEXBridgePortFirst + first, FLEXBridgePortFirst + last - 1);
+    NSLog(@"[FLEXBridge] no free port in %d-%d%@",
+          FLEXBridgePortFirst + first, FLEXBridgePortFirst + last - 1,
+          self.isDirectory ? @", trying again shortly" : @", giving up");
+    if (self.isDirectory) {
+        [self retryLater];
+    }
+}
+
+/// An app that finds no free port has fifteen it could have taken and simply
+/// lost a race worth losing. The directory has one, and nothing on the device
+/// has a stable address until it holds it, so it keeps trying.
+- (void)retryLater {
+    static int attempts = 0;
+    if (++attempts > 10) {
+        NSLog(@"[FLEXBridge] directory port %d never came free", FLEXBridgePortFirst);
+        return;
+    }
+    __weak __typeof(self) weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(5 * NSEC_PER_SEC)), self.queue, ^{
+        [weakSelf start];
+    });
 }
 
 /// Returns a listening fd, or -1 when the port is taken (another app's bridge).
-- (int)bindPort:(uint16_t)port {
+///
+/// `reclaim` is for the directory alone. Its port is the one address that has to
+/// come back after SpringBoard crashes, and without SO_REUSEADDR the old
+/// socket's TIME_WAIT keeps it from binding for a minute or two: it tries one
+/// port and has nowhere to walk to, so it would simply not come up. Two live
+/// listeners still cannot share the port, which would need SO_REUSEPORT.
+- (int)bindPort:(uint16_t)port reclaim:(BOOL)reclaim {
     int fd = socket(AF_INET6, SOCK_STREAM, IPPROTO_TCP);
     if (fd < 0) {
         return -1;
@@ -303,8 +328,11 @@ static BOOL FLEXBridgeHostsDirectory(void) {
     setsockopt(fd, IPPROTO_IPV6, IPV6_V6ONLY, &off, sizeof(off));
     int on = 1;
     setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &on, sizeof(on));
-    // Deliberately NOT SO_REUSEADDR: a port already held by another app's
-    // bridge must fail here so we move to the next one.
+    // Deliberately NOT SO_REUSEADDR for an app: a port already held by another
+    // app's bridge must fail here so we move to the next one.
+    if (reclaim) {
+        setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &on, sizeof(on));
+    }
 
     struct sockaddr_in6 address = {0};
     address.sin6_len = sizeof(address);
