@@ -231,6 +231,10 @@ def resolve(hint: str | int | None = None) -> dict:
         raise BridgeError(f"{len(apps)} apps have a bridge; pass app= one of: {listing}")
 
     needle = str(hint).lower()
+    # The separator is our own invention, so a client that hands it over as a
+    # fullwidth at-sign must not be told there is no such app: reported from a
+    # phone, where bundle＠udid resolved to nothing while the app was listed.
+    needle = needle.replace("\uff20", "@").replace("\ufe6b", "@")
     # `bundle@udid` names one app on one device and keeps naming it after a
     # relaunch, which a port does not: the bridge takes the first free one each
     # time it binds.
