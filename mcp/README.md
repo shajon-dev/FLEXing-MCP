@@ -171,7 +171,17 @@ enable_wifi  host=192.168.1.42
 ```
 
 That generates a token, stores it in the app's own Caches directory and switches this server
-over. To make it the default for later sessions, set it in the MCP server's environment:
+over. It needs the cable, because the bridge only accepts `set_token` from a loopback peer.
+
+**Switching afterwards is `transport`**, which sends nothing to the device: `transport` alone
+reports the mode, the host and whether a token is held, `transport mode=usb` goes back to the
+cable, and `transport mode=wifi` returns to the network without repeating the host or the
+token. That is the way back when the cable is gone — `enable_wifi` cannot help then — and the
+way out when Wi-Fi has stopped answering, which `disable_wifi` cannot do while it is waiting
+on a phone that has gone quiet. `disable_wifi` now lands this server on USB either way, so a
+half-switched transport is not a state it can be left in.
+
+To make Wi-Fi the default for later sessions, set it in the MCP server's environment:
 
 | Variable | Meaning |
 |---|---|
@@ -183,12 +193,12 @@ over. To make it the default for later sessions, set it in the MCP server's envi
 
 ## Tools
 
-30 of them, grouped by the question they answer. Each one answers a whole
+31 of them, grouped by the question they answer. Each one answers a whole
 question: `select_element` hands back the element, the stack of views under it
 and every property, geometry, constraint and action in a single reply, rather
 than making an agent chain four calls to assemble the same thing.
 
-**Finding the app**: `list_apps` (start here), `app_info`, `enable_wifi`, `disable_wifi`
+**Finding the app**: `list_apps` (start here), `app_info`, `transport`, `enable_wifi`, `disable_wifi`
 
 **Seeing the screen**: `view_hierarchy`, `view_controllers`, `screenshot`, `accessibility_tree`
 

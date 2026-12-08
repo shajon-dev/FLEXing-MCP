@@ -13,11 +13,11 @@ NAME = re.compile(r"^[a-z][a-z0-9_]*$")
 
 #: Tools that deliberately take no app. The bridge is per-app, so this list
 #: being wrong is a real bug rather than a style question.
-NO_APP = {"list_apps"}
+NO_APP = {"list_apps", "transport"}
 
 
 def test_all_tools_registered(tools: list[dict]) -> None:
-    assert len(tools) == 30, [t["name"] for t in tools]
+    assert len(tools) == 31, [t["name"] for t in tools]
 
 
 def test_names_are_unique(tools: list[dict]) -> None:

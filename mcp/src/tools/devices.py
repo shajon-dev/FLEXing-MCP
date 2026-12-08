@@ -6,13 +6,13 @@ apps needs no app, and switching transport needs the resolved app's port.
 """
 
 import secrets
-from typing import Annotated
+from typing import Annotated, Literal
 
 from mcp.server import MCPServer
 from pydantic import Field
 
 from bridge import call, devices, discover, forget, resolve, scanned
-from config import config, set_wifi
+from config import config, port_range, set_wifi, use_wifi
 from errors import BridgeError, TransportError
 from format import text
 from params import App
@@ -58,6 +58,59 @@ def register(mcp: MCPServer) -> None:
 
     @mcp.tool()
     @guarded
+    def transport(
+        mode: Annotated[
+            Literal["usb", "wifi"] | None,
+            Field(description="Omit to report the current state and change nothing."),
+        ] = None,
+        host: Annotated[
+            str | None,
+            Field(description="The phone's LAN address, for mode=wifi. Kept if omitted."),
+        ] = None,
+        token: Annotated[
+            str | None,
+            Field(
+                description=(
+                    "The token enable_wifi reported earlier, for mode=wifi. Kept if omitted."
+                )
+            ),
+        ] = None,
+    ) -> Reply:
+        """Report or switch how this server reaches the phone, without sending anything to the device: this works with the cable out and with the phone asleep. Use it to turn Wi-Fi back on when that phone already has a token (enable_wifi needs USB, so it is no help once the cable is gone), to get back to USB when Wi-Fi has stopped answering, and to read the transport, the host and whether a token is held instead of inferring them from an error."""  # noqa: E501
+        if mode == "wifi":
+            held = config()
+            host, token = host or held["host"], token or held["token"]
+            if not host:
+                raise BridgeError(
+                    "mode=wifi needs host=<the phone's LAN address>, and token= unless one "
+                    "is already held. This tool only chooses which way to send; setting a "
+                    "token on the phone is enable_wifi, over USB"
+                )
+            set_wifi(host, token)
+            forget()
+        elif mode == "usb":
+            use_wifi(False)  # the host and token are kept, so wifi can come back
+            forget()
+
+        now = config()
+        return text(
+            {
+                "transport": now["mode"],
+                "host": now["host"],
+                "tokenHeld": bool(now["token"]),
+                "pinnedUdid": now["udid"],
+                "devicePorts": port_range(),
+                "note": (
+                    "Nothing was sent to the phone, so this is what this server will do, "
+                    "not what the phone will accept. list_apps says which. Over Wi-Fi an "
+                    "app answers only while it is in the foreground: iOS suspends a "
+                    "background app and takes its socket with it."
+                ),
+            }
+        )
+
+    @mcp.tool()
+    @guarded
     def enable_wifi(
         host: Annotated[str, Field(description="The phone's LAN address, e.g. 192.168.1.42.")],
         token: Annotated[
@@ -68,7 +121,7 @@ def register(mcp: MCPServer) -> None:
         """Set the token that unlocks Wi-Fi access for an app and switch this server to it. Runs over USB, because the bridge only accepts set_token from a loopback peer. After this the Mac and phone only need to share a network."""  # noqa: E501
         target = resolve(app)
         token = token or secrets.token_urlsafe(24)
-        set_wifi(None, None)  # the loop below has to go over USB to be trusted
+        use_wifi(False)  # the loop below has to go over USB to be trusted
         unlocked, refused = _share_token(target, token, force_usb=True)
         if not unlocked:
             raise BridgeError(

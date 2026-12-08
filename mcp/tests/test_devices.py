@@ -8,7 +8,7 @@ checking is the arithmetic that decides which Mac port reaches which phone.
 import pytest
 
 from bridge import discovery, transport
-from config import PORT_COUNT, PORT_FIRST
+from config import PORT_COUNT, PORT_FIRST, config, set_wifi, use_wifi
 from errors import BridgeError
 
 
@@ -261,3 +261,21 @@ def test_usb_wins_for_a_phone_on_both(monkeypatch, tmp_path):
     monkeypatch.setattr(transport, "_idevice_id", lambda: "/usr/bin/idevice_id")
     monkeypatch.setattr(transport, "_listing", lambda network: ["BOTH"])
     assert transport._devices() == {"BOTH": False}
+
+
+def test_a_trip_over_usb_keeps_the_wifi_credentials() -> None:
+    """Going to USB used to clear the host and the token, so the only way back
+    was enable_wifi, which runs over the cable that was missing in the first
+    place. The credentials are what is held; the transport is what switches.
+    """
+    held = config()
+    try:
+        set_wifi("10.0.0.5", "t")
+        use_wifi(False)
+        assert config()["mode"] == "usb"
+        use_wifi(True)
+        now = config()
+        assert (now["mode"], now["host"], now["token"]) == ("wifi", "10.0.0.5", "t")
+    finally:
+        set_wifi(held["host"], held["token"])
+        use_wifi(held["mode"] == "wifi")

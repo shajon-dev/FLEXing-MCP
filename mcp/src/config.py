@@ -20,17 +20,26 @@ _state = {
     "token": os.environ.get("FLEX_MCP_TOKEN") or None,
     "udid": os.environ.get("FLEX_MCP_UDID") or None,
     "iproxy_path": os.environ.get("FLEX_MCP_IPROXY") or "iproxy",
+    "wifi": bool(os.environ.get("FLEX_MCP_HOST")),
 }
 
 
 def config() -> dict:
     """A copy, so a caller holding it cannot see a later enable_wifi."""
-    return {**_state, "mode": "wifi" if _state["host"] else "usb"}
+    return {**_state, "mode": "wifi" if _state["wifi"] and _state["host"] else "usb"}
 
 
 def set_wifi(host: str | None, token: str | None) -> None:
     _state["host"] = host
     _state["token"] = token
+    _state["wifi"] = bool(host)
+
+
+def use_wifi(on: bool) -> None:
+    """Switch transport and keep the credentials, so a trip over USB can be
+    undone: forgetting them meant the only way back to Wi-Fi was enable_wifi,
+    which needs the cable that was missing in the first place."""
+    _state["wifi"] = on
 
 
 def set_udid(udid: str | None) -> None:

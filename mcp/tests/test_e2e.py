@@ -39,6 +39,28 @@ def test_list_apps_names_the_scanned_ports(client: StdioClient) -> None:
     assert StdioClient.payload(client.call("list_apps"))["scannedPorts"] == "47300-47315"
 
 
+def test_transport_reports_the_state_without_a_device(client: StdioClient) -> None:
+    """The one question that used to be answerable only by reading an error
+    string, which is how a half-switched transport went unnoticed."""
+    state = StdioClient.payload(client.call("transport"))
+    assert (state["transport"], state["host"], state["tokenHeld"]) == ("wifi", "127.0.0.1", True)
+    assert state["devicePorts"] == f"{PORT_FIRST}-{PORT_FIRST + 15}"
+
+
+def test_transport_switches_both_ways_with_nothing_attached(client: StdioClient) -> None:
+    """Going back to Wi-Fi used to mean enable_wifi, which runs over USB: with
+    the cable out there was no way back, and no way out of Wi-Fi either without
+    reaching the phone. Neither direction touches the device now.
+    """
+    try:
+        assert StdioClient.payload(client.call("transport", {"mode": "usb"}))["transport"] == "usb"
+        back = StdioClient.payload(client.call("transport", {"mode": "wifi"}))
+        assert (back["transport"], back["host"]) == ("wifi", "127.0.0.1")
+        assert back["tokenHeld"] is True  # kept, not cleared by the trip through USB
+    finally:
+        client.call("transport", {"mode": "wifi", "host": "127.0.0.1", "token": TOKEN})
+
+
 def test_token_is_sent_on_wifi(client: StdioClient, bridge: FakeBridge) -> None:
     """Wi-Fi is the only mode that authenticates: over USB the bridge trusts a
     loopback peer, and sending a token there would be noise."""
