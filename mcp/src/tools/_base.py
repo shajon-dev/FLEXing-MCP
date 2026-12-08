@@ -47,7 +47,32 @@ def ask(
     target = resolve(app)
     merged = {**args, **(extra or {})}
     present = {key: value for key, value in merged.items() if value is not None}
-    return call(target["port"], cmd, present, timeout=timeout, force_usb=force_usb)
+    try:
+        return call(target["port"], cmd, present, timeout=timeout, force_usb=force_usb)
+    except TransportError:
+        moved = _moved_to(app, target["port"])
+        if moved is None:
+            raise
+        return call(moved, cmd, present, timeout=timeout, force_usb=force_usb)
+
+
+def _moved_to(app: str | int | None, port: int) -> int | None:
+    """Where the app is now, if it is somewhere else.
+
+    An app that is jetsammed mid-call comes back on a different port, which used
+    to mean every tool failed until someone ran list_apps by hand. Only a port
+    that has actually changed earns a second attempt: the same one failing twice
+    is a fault to report, and a command that writes should not be replayed at a
+    process that may have run it already.
+    """
+    from bridge.discovery import forget
+
+    forget()
+    try:
+        fresh = resolve(app)
+    except (BridgeError, TransportError):
+        return None
+    return fresh["port"] if fresh["port"] != port else None
 
 
 def guarded(fn: F) -> F:

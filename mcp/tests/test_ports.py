@@ -10,6 +10,7 @@ import pytest
 from bridge import client, discovery
 from config import PORT_COUNT, PORT_FIRST
 from errors import BridgeError, TransportError
+from tools import _base
 
 SECOND_DEVICE = PORT_FIRST + PORT_COUNT
 
@@ -115,3 +116,60 @@ def test_a_reset_says_what_to_do_about_it(monkeypatch):
     assert "app=" in message
     assert "relaunched" in message
     assert dropped == [True]
+
+
+@pytest.fixture
+def moved(monkeypatch):
+    """A tool call whose app is somewhere else by the time it lands.
+
+    `stale` is what the scan cache still believes, `now` is where the app
+    actually is, and only dropping the cache tells the two apart, which is the
+    whole behaviour under test.
+    """
+    state: dict = {"stale": PORT_FIRST + 3, "now": PORT_FIRST + 7, "sent": [], "fresh": False}
+
+    def fake_resolve(hint=None):
+        port = state["now"] if state["fresh"] else state["stale"]
+        if port is None:
+            raise BridgeError("no app matching")
+        return {"port": port, "bundleIdentifier": "com.facebook.Messenger"}
+
+    def fake_call(port, cmd, args=None, timeout=15.0, force_usb=False):
+        state["sent"].append(port)
+        if port != state["now"]:
+            raise TransportError("nothing listening")
+        return {"ok": True}
+
+    monkeypatch.setattr(_base, "resolve", fake_resolve)
+    monkeypatch.setattr(_base, "call", fake_call)
+    monkeypatch.setattr(discovery, "forget", lambda: state.__setitem__("fresh", True))
+    return state
+
+
+def test_an_app_that_moved_is_followed_once(moved):
+    """An app jetsammed mid-call comes back on another port. Every tool failing
+    until someone runs list_apps by hand is a worse answer than asking again."""
+    assert _base.ask("com.facebook.Messenger", "info") == {"ok": True}
+    assert moved["sent"] == [PORT_FIRST + 3, PORT_FIRST + 7]
+
+
+def test_the_same_port_failing_twice_is_reported(moved, monkeypatch):
+    """Nothing is gained by sending a command that writes at a process that may
+    have run it already, so only a port that actually changed is followed."""
+    moved["now"] = moved["stale"]
+
+    def always_fails(port, cmd, args=None, timeout=15.0, force_usb=False):
+        moved["sent"].append(port)
+        raise TransportError("nothing listening")
+
+    monkeypatch.setattr(_base, "call", always_fails)
+    with pytest.raises(TransportError):
+        _base.ask("com.facebook.Messenger", "info")
+    assert moved["sent"] == [PORT_FIRST + 3]
+
+
+def test_an_app_that_is_gone_entirely_is_refused_before_anything_is_sent(moved):
+    moved["stale"] = None
+    with pytest.raises(BridgeError):
+        _base.ask("com.facebook.Messenger", "info")
+    assert moved["sent"] == []
