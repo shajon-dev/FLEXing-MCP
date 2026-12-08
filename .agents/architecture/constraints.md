@@ -33,3 +33,17 @@ running **inside** the app; the Mac side is in
 - **`UIDevice.name` is not the device's name in a sandboxed app.** Since iOS 16
   it returns the generic model, so two phones look identical. `info` reports
   `hw.machine` as `hardware` for this reason.
+- **Reading the class list realizes every class, and that can abort the app.**
+  `objc_copyClassList` calls libobjc's `realizeAllClasses`, and realizing a
+  Swift class can resolve a symbolic type reference that hits a Swift
+  `fatalError`. That is an `abort` deep inside libobjc: there is no exception to
+  catch, no class to skip, and no reply to send. Reported from Messenger during
+  an RTC call, where `RTCAndSpark` resolves its plugin entry types lazily and
+  realizing them killed the app twice. `objc_getClassList` realizes the same
+  set, so swapping one for the other changes nothing, and `sigsetjmp` out of a
+  `SIGABRT` handler would leave the runtime lock held, turning a crash into a
+  process that hangs on its next class lookup. `FLEXBridgeGuardedClassWalk`
+  therefore records the attempt in a file before the walk and removes it after:
+  a mark found on the way in is the only evidence that the last walk never came
+  back, and the four commands that walk the list (`classes`, `instances`,
+  `references`, `heap_summary`) refuse until the caller passes `force`.

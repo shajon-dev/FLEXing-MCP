@@ -284,6 +284,49 @@ static BOOL FLEXBridgeMatches(NSString *haystack, NSString *needle) {
 }
 
 
+/// Per-app, like the token, and it has to be a file: a walk that kills the
+/// process leaves no reply and no memory to remember it in.
+static NSString *FLEXBridgeClassWalkMarkPath(void) {
+    NSString *caches = NSSearchPathForDirectoriesInDomains(
+        NSCachesDirectory, NSUserDomainMask, YES
+    ).firstObject;
+    return [caches stringByAppendingPathComponent:@"flexbridge.classwalk"];
+}
+
+/// Run a walk over every loaded class, refusing one that has killed this app.
+///
+/// objc_copyClassList realizes every class, and realizing a Swift class can
+/// resolve a symbolic type reference that hits a Swift fatalError. That calls
+/// abort: there is no exception to catch and no class to skip, because the
+/// process is gone inside libobjc. Reported from Messenger during a call, where
+/// RTCAndSpark resolves its plugin entry types lazily and realizing them aborts.
+///
+/// Neither obvious repair works. objc_getClassList realizes exactly the same
+/// set, and longjmping out of a SIGABRT handler would leave libobjc's runtime
+/// lock held, which trades a crash for a process that hangs on its next class
+/// lookup. So the guard is to notice rather than to survive: the mark is written
+/// before the walk and removed after it returns, and finding one on the way in
+/// means the last attempt never came back.
+static id FLEXBridgeGuardedClassWalk(NSDictionary *args, NSError **error, id (^walk)(void)) {
+    NSString *path = FLEXBridgeClassWalkMarkPath();
+    if ([NSFileManager.defaultManager fileExistsAtPath:path] &&
+        !FLEXBridgeBool(args, @"force", NO)) {
+        *error = FLEXBridgeError(
+            @"this reads every loaded class, and that killed this app the last time: "
+             "realizing a Swift class can abort the process from inside libobjc, which "
+             "nothing in here can catch. inspect_class with an exact name, find_views "
+             "and element_details answer most of the same questions without walking the "
+             "class list. Pass force=true to walk anyway and risk the app"
+        );
+        return nil;
+    }
+    [@"" writeToFile:path atomically:YES encoding:NSUTF8StringEncoding error:nil];
+    id value = walk();
+    [NSFileManager.defaultManager removeItemAtPath:path error:nil];
+    return value;
+}
+
+
 /// Turns any ObjC value into something JSON can carry, keeping the address so
 /// the caller can drill in with `describe`.
 /// How many objects handed back by a command stay retained.
@@ -2724,29 +2767,32 @@ void FLEXBridgeRegisterCommands(FLEXBridge *bridge) {
         NSString *query = FLEXBridgeString(args, @"query");
         NSInteger limit = FLEXBridgeInt(args, @"limit", 200);
 
-        unsigned int count = 0;
-        Class *classes = objc_copyClassList(&count);
-        NSMutableArray *names = [NSMutableArray new];
-        NSInteger total = 0;
-        for (unsigned int i = 0; i < count; i++) {
-            // class_getName never touches the class body, so this stays safe
-            // even for classes that would crash on +initialize.
-            NSString *name = @(class_getName(classes[i]));
-            if (query && [name rangeOfString:query
-                    options:NSCaseInsensitiveSearch].location == NSNotFound) {
-                continue;
+        id walked = FLEXBridgeGuardedClassWalk(args, error, ^id{
+            unsigned int count = 0;
+            Class *classes = objc_copyClassList(&count);
+            NSMutableArray *names = [NSMutableArray new];
+            NSInteger total = 0;
+            for (unsigned int i = 0; i < count; i++) {
+                // class_getName never touches the class body, so this stays safe
+                // even for classes that would crash on +initialize.
+                NSString *name = @(class_getName(classes[i]));
+                if (query && [name rangeOfString:query
+                        options:NSCaseInsensitiveSearch].location == NSNotFound) {
+                    continue;
+                }
+                total++;
+                [names addObject:name];
             }
-            total++;
-            [names addObject:name];
-        }
-        free(classes);
+            free(classes);
 
-        // Sort before truncating, or `limit` hands back an arbitrary slice of
-        // the matches rather than the obvious ones.
-        [names sortUsingSelector:@selector(compare:)];
-        NSArray *page = names.count > (NSUInteger)limit
-            ? [names subarrayWithRange:NSMakeRange(0, limit)] : names;
-        return @{ @"classes": page, @"matched": @(total), @"loaded": @(count) };
+            // Sort before truncating, or `limit` hands back an arbitrary slice of
+            // the matches rather than the obvious ones.
+            [names sortUsingSelector:@selector(compare:)];
+            NSArray *page = names.count > (NSUInteger)limit
+                ? [names subarrayWithRange:NSMakeRange(0, limit)] : names;
+            return @{ @"classes": page, @"matched": @(total), @"loaded": @(count) };
+        });
+        return *error ? nil : walked;
     }];
 
     FLEX_CMD("class_info") {
@@ -2865,8 +2911,12 @@ void FLEXBridgeRegisterCommands(FLEXBridge *bridge) {
         NSString *selector = FLEXBridgeString(args, @"call");
 
         // Locks the heap between callbacks; keep it off a hot path.
-        NSArray<FLEXObjectRef *> *refs = [FLEXHeapEnumerator instancesOfClassWithName:name
-                                                                             retained:NO];
+        NSArray<FLEXObjectRef *> *refs = FLEXBridgeGuardedClassWalk(args, error, ^id{
+            return [FLEXHeapEnumerator instancesOfClassWithName:name retained:NO];
+        });
+        if (*error) {
+            return nil;
+        }
         NSMutableArray *out = [NSMutableArray new];
         for (FLEXObjectRef *ref in refs) {
             if ((NSInteger)out.count >= limit) {
@@ -2902,8 +2952,12 @@ void FLEXBridgeRegisterCommands(FLEXBridge *bridge) {
         }
         NSInteger limit = FLEXBridgeInt(args, @"limit", 50);
 
-        NSArray<FLEXObjectRef *> *refs = [FLEXHeapEnumerator objectsWithReferencesToObject:target
-                                                                                  retained:NO];
+        NSArray<FLEXObjectRef *> *refs = FLEXBridgeGuardedClassWalk(args, error, ^id{
+            return [FLEXHeapEnumerator objectsWithReferencesToObject:target retained:NO];
+        });
+        if (*error) {
+            return nil;
+        }
         NSMutableArray *out = [NSMutableArray new];
         for (FLEXObjectRef *ref in refs) {
             if ((NSInteger)out.count >= limit) {
@@ -2918,7 +2972,12 @@ void FLEXBridgeRegisterCommands(FLEXBridge *bridge) {
 
     FLEX_CMD("heap_summary") {
         NSInteger limit = FLEXBridgeInt(args, @"limit", 50);
-        FLEXHeapSnapshot *snapshot = [FLEXHeapEnumerator generateHeapSnapshot];
+        FLEXHeapSnapshot *snapshot = FLEXBridgeGuardedClassWalk(args, error, ^id{
+            return [FLEXHeapEnumerator generateHeapSnapshot];
+        });
+        if (*error) {
+            return nil;
+        }
         NSArray *sorted = [snapshot.classNames sortedArrayUsingComparator:^NSComparisonResult(id a, id b) {
             return [snapshot.instanceCountsForClassNames[b]
                     compare:snapshot.instanceCountsForClassNames[a]];
