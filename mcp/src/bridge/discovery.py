@@ -190,19 +190,25 @@ def _nothing_found() -> BridgeError:
             f"No bridge answered on {settings['host']}:{scanned()}. Is the app in the "
             "foreground, and was enable_wifi run over USB first?"
         )
-    locked_out = [slot for slot in ensure_transport() if slot.get("needsToken")]
-    if locked_out:
-        return BridgeError(
-            f"{len(locked_out)} device(s) answered and refused: they are reached over the "
-            "network rather than the cable, so the bridge wants a token. Connect one by USB "
-            "once and run enable_wifi; after that it works without the cable. "
-            f"Ports scanned: {scanned()}"
+    slots = ensure_transport()
+    # One device wanting a token explains that device, not the silence: with
+    # three phones attached this message named the token and left the reader to
+    # guess about the other two.
+    aside = [
+        f"the device on {slot['first']}-{slot['first'] + PORT_COUNT - 1} "
+        + (
+            "needs a token: connect it by USB once and run enable_wifi"
+            if slot.get("needsToken")
+            else f"could not be forwarded: {slot['error']}"
         )
+        for slot in slots
+        if slot.get("needsToken") or slot.get("error")
+    ]
     return BridgeError(
         f"No bridge answered over USB on ports {scanned()}. Check that the device is "
         "connected and unlocked, that the app has FLEXing injected, and, most "
         "often, that the app is in the FOREGROUND: iOS suspends background "
-        "apps, which closes the socket."
+        "apps, which closes the socket." + ("" if not aside else " Also: " + "; ".join(aside))
     )
 
 
@@ -237,6 +243,15 @@ def resolve(hint: str | int | None = None) -> dict:
         ]
     else:
         matches = [app for app in apps if _matches(app, needle)]
+
+    # An app's extensions share its bundle id as a prefix, and they register
+    # too: com.facebook.Messenger also matches its NotificationServiceExtension,
+    # read off a phone. A bundle id given in full means that app.
+    wanted = needle.partition("@")[0]
+    exact = [app for app in matches if (app.get("bundleIdentifier") or "").lower() == wanted]
+    if exact:
+        matches = exact
+
     if len(matches) == 1:
         return _must_answer(matches[0])
     # A registration left behind by an earlier launch is not a second app to

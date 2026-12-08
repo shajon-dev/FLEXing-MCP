@@ -244,3 +244,25 @@ def test_a_refusal_that_is_not_about_a_token_still_scans_the_block(directory):
 
     assert len(discovery._ports(slot)) == PORT_COUNT
     assert "needsToken" not in slot
+
+
+def test_an_extension_does_not_claim_its_app_s_bundle_id(monkeypatch):
+    """Read off a phone: com.facebook.Messenger registers, and so does
+    com.facebook.Messenger.NotificationServiceExtension. A substring match made
+    the app's own bundle id ambiguous with its extension."""
+    app = {"bundleIdentifier": "com.facebook.Messenger", "port": PORT_FIRST + 8}
+    extension = {
+        "bundleIdentifier": "com.facebook.Messenger.NotificationServiceExtension",
+        "port": PORT_FIRST + 2,
+    }
+    monkeypatch.setattr(discovery, "discover", lambda: [extension, app])
+    assert discovery.resolve("com.facebook.Messenger") == app
+
+
+def test_a_partial_name_still_matches_an_extension(monkeypatch):
+    extension = {
+        "bundleIdentifier": "com.facebook.Messenger.NotificationServiceExtension",
+        "port": PORT_FIRST + 2,
+    }
+    monkeypatch.setattr(discovery, "discover", lambda: [extension])
+    assert discovery.resolve("notificationservice") == extension
