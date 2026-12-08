@@ -270,9 +270,9 @@ def test_a_partial_name_still_matches_an_extension(monkeypatch):
 
 @pytest.mark.parametrize("at", ["@", "\uff20", "\ufe6b"])
 def test_bundle_at_udid_takes_a_wide_at_sign(monkeypatch, at):
-    """Reported from a phone: bundle＠udid with a fullwidth at-sign resolved to
-    nothing while the app was listed, because the separator is matched as a
-    literal and only the ASCII one counted."""
+    """Reported from a phone: a bundle id and a UDID joined by a fullwidth
+    at-sign resolved to nothing while the app was listed, because the separator
+    is matched as a literal and only the ASCII one counted."""
     app = {"bundleIdentifier": "com.facebook.Messenger", "port": PORT_FIRST + 2, "udid": "ab402e"}
     monkeypatch.setattr(discovery, "discover", lambda: [app])
     assert discovery.resolve(f"com.facebook.Messenger{at}402E") == app
