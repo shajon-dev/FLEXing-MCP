@@ -1,7 +1,7 @@
 Package: dev.shajon.flexing
 Name: FLEXing (MCP)
 Pre-Depends: firmware (>= 8.0)
-Version: 1.5.3+mcp
+Version: 1.5.4+mcp
 Architecture: iphoneos-arm
 Description: Open FLEX anywhere, and drive it from an MCP client over USB or Wi-Fi.
 Maintainer: S. SHAJON
