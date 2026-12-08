@@ -636,6 +636,16 @@ static NSDictionary *FLEXBridgeViewNode(UIView *view, NSInteger depth, FLEXBridg
     if (view.tag != 0) {
         node[@"tag"] = @(view.tag);
     }
+    // Which window is in front is a number, not an ordering you can read off
+    // the roots: a call screen sits above the app's own windows by level, and
+    // the tree used to say only that both existed.
+    if ([view isKindOfClass:UIWindow.class]) {
+        UIWindow *window = (UIWindow *)view;
+        node[@"windowLevel"] = @(window.windowLevel);
+        if (window.isKeyWindow) {
+            node[@"keyWindow"] = @YES;
+        }
+    }
     if (view.accessibilityIdentifier.length) {
         node[@"accessibilityIdentifier"] = view.accessibilityIdentifier;
     }
