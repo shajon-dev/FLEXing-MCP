@@ -3002,36 +3002,75 @@ void FLEXBridgeRegisterCommands(FLEXBridge *bridge) {
             if (!FLEXBridgeString(args, @"path")) {
                 [roots addObjectsFromArray:FLEXBridgeGroupContainers()];
             }
+            // Both ways this search can fall short used to be invisible, and a
+            // short search answers "not found" for a file that is there: the
+            // scan cap stopped it silently, and enumeratorAtPath: skips a
+            // directory it cannot open without a word. Even root is sandboxed on
+            // a rootless jailbreak, so other apps' bundles are exactly the case
+            // that gets skipped. Say both, or the reply is a guess wearing a
+            // number.
             NSMutableArray *hits = [NSMutableArray new];
+            NSMutableArray *unreadable = [NSMutableArray new];
             NSInteger scanned = 0;
+            BOOL capped = NO;
             for (NSString *root in roots) {
-                NSDirectoryEnumerator *walk = [disk enumeratorAtPath:root];
-                for (NSString *relative in walk) {
+                NSDirectoryEnumerator *walk = [disk
+                    enumeratorAtURL:[NSURL fileURLWithPath:root]
+                    includingPropertiesForKeys:@[NSURLIsDirectoryKey, NSURLFileSizeKey]
+                    options:0
+                    errorHandler:^BOOL(NSURL *url, NSError *reason) {
+                        if (unreadable.count < 20) {
+                            [unreadable addObject:url.path ?: @"?"];
+                        }
+                        return YES;
+                    }];
+                for (NSURL *url in walk) {
                     scanned++;
                     if (scanned > 20000) {
-                        break;  // a sandbox can hold a cache with tens of thousands of files
+                        capped = YES;  // a sandbox can hold a cache of tens of thousands
+                        break;
                     }
-                    if (!FLEXBridgeMatches(relative.lastPathComponent, find)) {
+                    if (!FLEXBridgeMatches(url.lastPathComponent, find)) {
                         continue;
                     }
                     if ((NSInteger)hits.count >= limit) {
                         break;
                     }
-                    NSString *full = [root stringByAppendingPathComponent:relative];
-                    NSDictionary *attributes = [disk attributesOfItemAtPath:full error:nil];
+                    NSNumber *isDirectory = nil, *size = nil;
+                    [url getResourceValue:&isDirectory forKey:NSURLIsDirectoryKey error:nil];
+                    [url getResourceValue:&size forKey:NSURLFileSizeKey error:nil];
                     [hits addObject:@{
-                        @"name": relative.lastPathComponent,
-                        @"path": full,
-                        @"isDirectory": @([attributes[NSFileType] isEqual:NSFileTypeDirectory]),
-                        @"size": attributes[NSFileSize] ?: @0
+                        @"name": url.lastPathComponent ?: @"",
+                        @"path": url.path ?: @"",
+                        @"isDirectory": isDirectory ?: @NO,
+                        @"size": size ?: @0
                     }];
                 }
-                if ((NSInteger)hits.count >= limit || scanned > 20000) {
+                if ((NSInteger)hits.count >= limit || capped) {
                     break;
                 }
             }
-            return @{ @"roots": roots, @"find": find, @"scanned": @(scanned),
-                      @"matched": @(hits.count), @"entries": hits };
+
+            BOOL short_ = capped || (NSInteger)hits.count >= limit || unreadable.count;
+            NSMutableDictionary *found = [@{
+                @"roots": roots, @"find": find, @"scanned": @(scanned),
+                @"matched": @(hits.count), @"entries": hits
+            } mutableCopy];
+            if (unreadable.count) {
+                found[@"unreadable"] = unreadable;
+            }
+            if (short_) {
+                found[@"complete"] = @NO;
+                found[@"note"] = capped
+                    ? @"stopped after 20000 entries: narrow `path` before concluding anything"
+                    : ((NSInteger)hits.count >= limit
+                       ? @"stopped at `limit`: there may be more"
+                       : @"some directories could not be read, so a file inside one of them "
+                         "would not be found here: see `unreadable`");
+            } else {
+                found[@"complete"] = @YES;
+            }
+            return found;
         }
 
         // What the path is decides what happens to it. Asking for a listing was
