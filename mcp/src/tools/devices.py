@@ -13,6 +13,7 @@ from pydantic import Field
 
 from bridge import call, devices, discover, forget, resolve, scanned
 from config import config, set_wifi
+from errors import BridgeError, TransportError
 from format import text
 from params import App
 from tools._base import Reply, ask, guarded
@@ -67,29 +68,65 @@ def register(mcp: MCPServer) -> None:
         """Set the token that unlocks Wi-Fi access for an app and switch this server to it. Runs over USB, because the bridge only accepts set_token from a loopback peer. After this the Mac and phone only need to share a network."""  # noqa: E501
         target = resolve(app)
         token = token or secrets.token_urlsafe(24)
-        result = call(target["port"], "set_token", {"token": token}, force_usb=True)
+        set_wifi(None, None)  # the loop below has to go over USB to be trusted
+        unlocked, refused = _share_token(target, token, force_usb=True)
+        if not unlocked:
+            raise BridgeError(
+                f"no bridge accepted the token: {'; '.join(refused) or 'nothing answered'}"
+            )
         set_wifi(host, token)
         forget()
         return text(
             {
-                "app": target.get("bundleIdentifier"),
-                "port": target["port"],
                 "host": host,
                 "token": token,
-                **result,
+                "unlocked": unlocked,
+                **({"refused": refused} if refused else {}),
                 "note": (
-                    "Wi-Fi is on for this app only, and only while it stays in the "
-                    "foreground. To make it the default for later sessions set "
-                    "FLEX_MCP_HOST and FLEX_MCP_TOKEN in this server's environment."
+                    "Every bridge on that device now takes this token, the directory "
+                    "included, so Wi-Fi reaches whatever is in the foreground rather "
+                    "than one app. An app launched later binds its port with no token "
+                    "and needs enable_wifi again over USB. To make this the default "
+                    "for later sessions set FLEX_MCP_HOST and FLEX_MCP_TOKEN in this "
+                    "server's environment."
                 ),
             }
         )
+
+    def _share_token(target: dict, token: str, force_usb: bool) -> tuple[list[str], list[str]]:
+        """Set one token on every bridge on the target's device.
+
+        A token is per app, because it lives in that app's own Caches directory.
+        Unlocking one app and switching the server to Wi-Fi therefore used to
+        hide every other bridge on the phone, the directory among them: they do
+        not refuse visibly, they drop out of the scan, which reads as Wi-Fi
+        simply not working.
+        """
+        here = target.get("udid")
+        peers = [app for app in discover() if app.get("udid") == here] or [target]
+        unlocked: list[str] = []
+        refused: list[str] = []
+        for peer in peers:
+            name = peer.get("bundleIdentifier") or str(peer["port"])
+            try:
+                call(peer["port"], "set_token", {"token": token}, force_usb=force_usb)
+                unlocked.append(name)
+            except (BridgeError, TransportError) as exc:
+                refused.append(f"{name}: {exc.message}")
+        return unlocked, refused
 
     @mcp.tool()
     @guarded
     def disable_wifi(app: App = None) -> Reply:
         """Clear an app's Wi-Fi token and go back to USB only. Worth doing when you are finished: an unlocked bridge gives anyone on the network read and write access to that app's memory."""  # noqa: E501
-        result = ask(app, "set_token", token="")
+        target = resolve(app)
+        locked, refused = _share_token(target, "", force_usb=False)
         set_wifi(None, None)
         forget()
-        return text({**result, "transport": config()["mode"]})
+        return text(
+            {
+                "locked": locked,
+                **({"refused": refused} if refused else {}),
+                "transport": config()["mode"],
+            }
+        )
