@@ -39,6 +39,10 @@ inline bool isLikelyUIProcess() {
         [executablePath containsString:@"/data/Containers/Bundle/Application"];
 #else
         [executablePath hasPrefix:@"/var/containers/Bundle/Application"] ||
+        // Same directory, and which spelling argv[0] carries is not ours to
+        // predict: an App Store app that arrives as /private/var used to be
+        // skipped here, so the tweak loaded into SpringBoard and nothing else.
+        [executablePath hasPrefix:@"/private/var/containers/Bundle/Application"] ||
         [executablePath containsString:@"/procursus/Applications"];
 #endif
 }
