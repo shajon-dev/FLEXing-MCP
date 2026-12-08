@@ -110,9 +110,11 @@ has to be in the **foreground**: iOS suspends background apps, which kills the s
 
 ## More than one device
 
-Plug in as many as you like. Each attached device gets its own `iproxy` and its own block of
-16 Mac ports, `47300-47315`, then `47316-47331`, because every device binds the same ports
-inside its own copy of the app, so only the Mac side can differ.
+Plug in as many as you like, or pair them for wireless sync and plug in none: usbmuxd carries
+a network-paired device too, and each one gets its own `iproxy` and its own block of 16 Mac
+ports, `47300-47315`, then `47316-47331`, because every device binds the same ports inside its
+own copy of the app, so only the Mac side can differ. A device listed both ways is taken over
+the cable, which is faster and does not go away when the phone leaves the network.
 
 Those blocks are **stable**. The first time a phone is seen it is given a block, and that
 pairing is kept in a small SQLite file, `~/.flexing-mcp/devices.db`, or wherever
@@ -125,6 +127,27 @@ but the pairing.
 `list_apps` lists every app across every device with its `port`, `udid` and `hardware`
 identifier (`iPhone17,2`). Use `hardware`, not `deviceModel`: since iOS 16 a sandboxed app is
 handed the generic `"iPhone"` for both `deviceModel` and `deviceName`.
+
+## The directory
+
+The first port of each block, `47300` on the first device, is **reserved**. SpringBoard holds
+it and keeps a directory: every app that loads FLEX binds a port above it and tells the
+directory its bundle id, pid and port, again whenever it comes to the front, and an entry
+whose process is gone is dropped when the directory is read.
+
+That port is the one address on a phone that survives the app: SpringBoard is not jetsammed,
+so it answers whether or not anything else does. The scan asks it instead of probing sixteen
+ports, which is why an app does not drop out of one listing and back into the next while its
+main thread is busy, and why a tool whose port stopped answering can find where that app went
+and carry on.
+
+An app iOS has suspended is in the directory but cannot answer: its socket went with it. Such
+an app is listed as `answering: false` with a note saying to bring it to the foreground, and a
+tool pointed at it is refused by name rather than failing on the socket a moment later. Two
+things follow: `list_apps` shows apps that are *not* usable right now, which is the honest
+answer, and a bundle id that matches both a sleeping app and a live one means the live one.
+A device reached over the network rather than the cable refuses every port without a token,
+and says so per device rather than looking absent.
 
 Every tool's `app` argument takes a bundle id, an app name, a UDID, a port, or `bundle@udid`
 for the same app on two phones. A bare bundle id that matches both is refused with the
@@ -411,7 +434,7 @@ Don't ship a build with this in it.
 ## Verified on
 
 An iPhone 13 (iOS 27.2.1), FLEXing injected into a re-signed IPA with cyan + zsign and
-installed with devicectl, against the Sauce Labs demo app: all 27 tools exercised over
+installed with devicectl, against the Sauce Labs demo app: all tools of that build exercised over
 USB through the real MCP server, with the app's pid unchanged afterwards.
 
 The preview checked on the device with nobody touching it: `find_views class=UIButton`
@@ -420,6 +443,25 @@ drew twenty outlines at once under the caption `find_views "UIButton" - 20 match
 `UIButton {(0, 0), (130, 60)} · Cart-tab-item`; `hit_test` outlined the stack at the
 point; `set_property alpha=0.35` showed the change as it happened. A hierarchy walk
 taken while all of it was on screen does not contain the preview window.
+
+The directory and the transports on an iPhone SE (iOS 18.6.1, jailbroken), with a live
+Messenger video call running:
+
+- `info` and `view_controllers` against Messenger answered in 0.01s each, and six
+  consecutive scans during the call listed all ten registered apps every time, Messenger
+  among them, in 0.00s. No reset and nothing dropping in and out. The top controller read
+  `LSRTCModalCallScreenViewController`, in the key window at level 970.
+- The directory took `47300` back immediately on a new SpringBoard after a respring, and
+  apps re-registered themselves into it.
+- Apps iOS had suspended, Spotlight and a Messenger notification extension among them, were
+  listed as `answering: false`: asked anyway, such a port holds the connection open to the
+  deadline, which is why nothing retries one.
+- `enable_wifi` over USB put one token on every bridge on that phone, SpringBoard's
+  included, and `view_controllers` then read Messenger over the LAN with no cable in the
+  data path.
+
+Two phones at once, one on USB and one paired for wireless sync, each answered on its own
+block, and the network-paired one reported that it wanted a token rather than looking absent.
 
 The signal guard checked the hard way: `members=all risky_getters=true` on a `UILabel`
 runs all 428 getters in its chain, including `fontObserver`: the `RemoteUI` category

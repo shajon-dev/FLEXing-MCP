@@ -54,11 +54,12 @@
     <tr><td><code>syslog</code>, the app's own log stream, filtered by text or sender, and honest about what it cannot carry</td></tr>
     <tr><td nowrap rowspan="2">📱 <b>On-device output</b></td><td><code>preview</code>, outline any element on the phone, captioned with the command that found it</td></tr>
     <tr><td><code>flex_explorer</code>, FLEX's own tree and ⓘ pages, opened, searched and closed by command</td></tr>
-    <tr><td nowrap rowspan="5">🔌 <b>Devices</b></td><td><code>list_apps</code>, every app with a bridge open, on every attached device</td></tr>
+    <tr><td nowrap rowspan="6">🔌 <b>Devices</b></td><td><code>list_apps</code>, every app with a bridge open, on every attached device</td></tr>
     <tr><td><code>app_info</code>, bundle id, pid, hardware model, iOS version, screen, window count</td></tr>
     <tr><td><code>enable_wifi</code> / <code>disable_wifi</code>, switch transport without a cable</td></tr>
     <tr><td>Several phones at once: each gets its own <code>iproxy</code> and its own block of 16 Mac ports, remembered between runs</td></tr>
-    <tr><td>Name an app as <code>bundle@udid</code>: a port is not only unstable across launches but reused, so a stale one can point at a different app</td></tr>
+    <tr><td>Name an app as <code>bundle@udid</code>, or by bundle id alone: SpringBoard keeps a directory on a reserved port, so an app is still addressable after it is killed, jetsammed or reinstalled onto another port</td></tr>
+    <tr><td>An app iOS has suspended is <b>named, not hidden</b>: it comes back as <code>answering: false</code> with the one thing to do about it, instead of looking like an app that was never there</td></tr>
   </tbody>
 </table>
 
@@ -90,7 +91,7 @@ Then put the tweak on the device.
 ./build.py --release
 ```
 
-Install the `.deb` it leaves in `packages/` with Sileo, Zebra or `dpkg -i`. Nothing else is needed; every app that loads FLEX opens a bridge on the first free port from 47300.
+Install the `.deb` it leaves in `packages/` with Sileo, Zebra or `dpkg -i`. Nothing else is needed; every app that loads FLEX opens a bridge on the first free port from 47301, and SpringBoard holds 47300 as a directory that knows where each of them is.
 
 **Sideloading**: the same command leaves `FLEXing.dylib`, `libFLEX.dylib` and their two filter plists in `packages/`. Inject them into your own decrypted IPA and re-sign it with whatever tooling you already use for that. Ship the plists alongside: they are what keeps injection to the processes they name.
 
@@ -158,7 +159,9 @@ The MCP server's modules are plain modules on a path rather than an installed pa
 
 USB is the default and needs nothing but the cable. `iproxy` forwards onto the device's loopback, and the bridge trusts a loopback peer without a token, so nothing is exposed to the network.
 
-Wi-Fi needs a token, because otherwise anyone on that network could read and write the app's memory. Turn it on once over USB with `enable_wifi`, and off with `disable_wifi` when you are done. See [SECURITY.md](SECURITY.md).
+A phone paired for wireless sync is driven too, with no cable and no configuration: usbmuxd carries it, and the forward is set up the same way. That path does not land on the device's loopback, though, so the bridge treats it as remote and asks for a token, and `list_apps` says which device is in that state rather than leaving it out.
+
+A token is what makes a non-loopback peer trusted, because otherwise anyone on that network could read and write the app's memory. Set it once over USB with `enable_wifi`, which gives every bridge on that device the same one, and clear it with `disable_wifi` when you are done. See [SECURITY.md](SECURITY.md).
 
 | Variable | Meaning |
 |---|---|
