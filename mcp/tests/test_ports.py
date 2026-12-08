@@ -225,3 +225,22 @@ def test_the_same_app_on_two_phones_is_still_a_choice(monkeypatch):
     monkeypatch.setattr(discovery, "discover", lambda: [here, there])
     with pytest.raises(BridgeError, match="bundle@udid"):
         discovery.resolve("com.facebook.Messenger")
+
+
+def test_a_device_that_wants_a_token_says_so(directory):
+    """A phone reached over the network, not the cable, is remote as far as the
+    bridge is concerned, so every port on it refuses. The scan dropped all
+    sixteen without a word and the phone looked absent when it was locked out."""
+    directory["raise"] = BridgeError("remote access needs a token; run set_token over USB first")
+    slot = {"first": PORT_FIRST, "udid": "x", "error": None}
+
+    assert discovery._ports(slot) == []
+    assert "USB once" in slot["needsToken"]
+
+
+def test_a_refusal_that_is_not_about_a_token_still_scans_the_block(directory):
+    directory["raise"] = BridgeError("unknown command apps")
+    slot = {"first": PORT_FIRST, "udid": "x", "error": None}
+
+    assert len(discovery._ports(slot)) == PORT_COUNT
+    assert "needsToken" not in slot

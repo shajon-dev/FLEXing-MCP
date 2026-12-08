@@ -62,6 +62,18 @@ def _ports(slot: dict) -> list[int]:
     whole_block = [(first + offset, None) for offset in range(PORT_COUNT)]
     try:
         listing = call(first, "apps", {}, timeout=4.0)
+    except BridgeError as exc:
+        # It answered, and refused. A device reached over the network is remote
+        # as far as the bridge is concerned, so without a token every port on it
+        # refuses and the scan used to drop all sixteen without a word: the whole
+        # phone looked absent when it was merely locked out.
+        if "token" in exc.message:
+            slot["needsToken"] = (
+                "this device answered but needs a token: it is reached over the network, "
+                "not the cable. Connect it by USB once and run enable_wifi"
+            )
+            return []
+        return whole_block
     except Exception:
         return whole_block
     apps = listing.get("apps") if isinstance(listing, dict) else None
@@ -147,6 +159,7 @@ def devices() -> list[dict]:
             **store.recall(slot["udid"] or ""),
             **({"error": slot["error"]} if slot["error"] else {}),
             **({"shared": slot["shared"]} if slot.get("shared") else {}),
+            **({"needsToken": slot["needsToken"]} if slot.get("needsToken") else {}),
         }
         for slot in ensure_transport()
     ]
@@ -176,6 +189,14 @@ def _nothing_found() -> BridgeError:
         return BridgeError(
             f"No bridge answered on {settings['host']}:{scanned()}. Is the app in the "
             "foreground, and was enable_wifi run over USB first?"
+        )
+    locked_out = [slot for slot in ensure_transport() if slot.get("needsToken")]
+    if locked_out:
+        return BridgeError(
+            f"{len(locked_out)} device(s) answered and refused: they are reached over the "
+            "network rather than the cable, so the bridge wants a token. Connect one by USB "
+            "once and run enable_wifi; after that it works without the cable. "
+            f"Ports scanned: {scanned()}"
         )
     return BridgeError(
         f"No bridge answered over USB on ports {scanned()}. Check that the device is "
