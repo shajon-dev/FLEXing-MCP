@@ -10,8 +10,12 @@
 
 #import <Foundation/Foundation.h>
 
-/// First port tried; the bridge walks up the range until one binds, so several
-/// apps can each host a bridge at once.
+/// The block the device binds. FLEXBridgePortFirst is reserved for the
+/// directory, which SpringBoard hosts: SpringBoard is not jetsammed, so that
+/// one port is the only address on the device that outlives an app being
+/// killed, relaunched or reinstalled. Apps bind the ports above it and tell the
+/// directory where they are, so the Mac asks rather than scanning and guessing
+/// from whoever answered.
 #define FLEXBridgePortFirst 47300
 #define FLEXBridgePortCount 16
 
@@ -26,6 +30,8 @@ typedef id _Nullable (^FLEXBridgeHandler)(NSDictionary *args, NSError *__autorel
 
 /// The bound port, or 0 if nothing bound.
 @property (nonatomic, readonly) uint16_t port;
+/// YES in the process hosting the directory, which answers `apps`.
+@property (nonatomic, readonly) BOOL isDirectory;
 /// Non-loopback clients must present this. Nil means loopback-only.
 @property (nonatomic, readonly, copy, nullable) NSString *token;
 

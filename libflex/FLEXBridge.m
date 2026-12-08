@@ -18,6 +18,8 @@
 #import <arpa/inet.h>
 #import <unistd.h>
 #import <errno.h>
+#import <signal.h>
+#import <UIKit/UIKit.h>
 
 /// Request lines are small; a screenshot reply is one long line.
 static const NSUInteger FLEXBridgeMaxLine = 4 * 1024 * 1024;
@@ -56,6 +58,9 @@ NSError *FLEXBridgeError(NSString *format, ...) {
 @property (nonatomic) NSMutableDictionary<NSString *, FLEXBridgeHandler> *handlers;
 @property (nonatomic) uint16_t port;
 @property (nonatomic, copy, nullable) NSString *token;
+@property (nonatomic) BOOL isDirectory;
+/// port -> what the app said about itself. Only the directory keeps one.
+@property (nonatomic) NSMutableDictionary<NSNumber *, NSDictionary *> *registry;
 @end
 
 @implementation FLEXBridge
@@ -74,6 +79,7 @@ NSError *FLEXBridgeError(NSString *format, ...) {
         _queue = dispatch_queue_create("com.pantsthief.flexing.bridge", DISPATCH_QUEUE_SERIAL);
         _handlers = [NSMutableDictionary new];
         _connections = [NSMutableSet new];
+        _registry = [NSMutableDictionary new];
         _token = [self persistedToken];
     }
     return self;
@@ -127,6 +133,127 @@ NSError *FLEXBridgeError(NSString *format, ...) {
     }
 }
 
+#pragma mark - Directory
+
+/// SpringBoard is the one UIKit process iOS does not recycle, so it is where an
+/// address that has to stay valid belongs.
+static BOOL FLEXBridgeHostsDirectory(void) {
+    return [NSBundle.mainBundle.bundleIdentifier isEqualToString:@"com.apple.springboard"];
+}
+
+- (void)registerDirectoryCommands {
+    __weak __typeof(self) weakSelf = self;
+    [self registerCommand:@"register"
+                  handler:^id(NSDictionary *args, NSError *__autoreleasing *error) {
+        return [weakSelf recordApp:args error:error];
+    }];
+    [self registerCommand:@"apps"
+                  handler:^id(NSDictionary *args, NSError *__autoreleasing *error) {
+        return [weakSelf liveApps];
+    }];
+}
+
+- (nullable NSDictionary *)recordApp:(NSDictionary *)args
+                               error:(NSError *__autoreleasing *)error {
+    NSNumber *port = [args[@"port"] isKindOfClass:NSNumber.class] ? args[@"port"] : nil;
+    NSString *bundle = [args[@"bundleIdentifier"] isKindOfClass:NSString.class]
+        ? args[@"bundleIdentifier"] : nil;
+    uint16_t value = port.unsignedIntValue;
+    if (!bundle.length || value <= FLEXBridgePortFirst ||
+        value >= FLEXBridgePortFirst + FLEXBridgePortCount) {
+        *error = FLEXBridgeError(@"register needs bundleIdentifier and a port in %d-%d",
+                                 FLEXBridgePortFirst + 1,
+                                 FLEXBridgePortFirst + FLEXBridgePortCount - 1);
+        return nil;
+    }
+
+    NSMutableDictionary *entry = [args mutableCopy];
+    entry[@"registered"] = @(NSDate.date.timeIntervalSince1970);
+    @synchronized (self.registry) {
+        self.registry[port] = entry;
+    }
+    return @{ @"recorded": bundle, @"port": port };
+}
+
+/// The registry is the only record that an app ever bound a port, and nothing
+/// tells us when one dies, so liveness is checked here: a pid that is gone takes
+/// its entry with it, which is also how a port gets handed on cleanly.
+- (NSDictionary *)liveApps {
+    NSMutableArray *apps = [NSMutableArray new];
+    [apps addObject:@{
+        @"bundleIdentifier": NSBundle.mainBundle.bundleIdentifier ?: @"com.apple.springboard",
+        @"bundleName": [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleName"] ?: @"",
+        @"pid": @(NSProcessInfo.processInfo.processIdentifier),
+        @"port": @(self.port),
+        @"directory": @YES
+    }];
+
+    @synchronized (self.registry) {
+        for (NSNumber *port in [self.registry.allKeys sortedArrayUsingSelector:@selector(compare:)]) {
+            NSDictionary *entry = self.registry[port];
+            pid_t pid = (pid_t)[entry[@"pid"] intValue];
+            if (pid > 0 && kill(pid, 0) != 0 && errno == ESRCH) {
+                [self.registry removeObjectForKey:port];
+                continue;
+            }
+            [apps addObject:entry];
+        }
+    }
+    return @{ @"apps": apps, @"directoryPort": @(self.port) };
+}
+
+/// Announce once now, and again whenever the app comes to the front: a respring
+/// empties the directory, and the app that is being driven is in the foreground
+/// by definition, so that is the moment it is cheapest to be right.
+- (void)keepAnnouncing {
+    if (self.isDirectory) {
+        return;
+    }
+    [self announce];
+    __weak __typeof(self) weakSelf = self;
+    [NSNotificationCenter.defaultCenter
+        addObserverForName:UIApplicationDidBecomeActiveNotification
+                    object:nil queue:nil
+                usingBlock:^(NSNotification *note) { [weakSelf announce]; }];
+}
+
+- (void)announce {
+    NSData *json = [NSJSONSerialization dataWithJSONObject:@{
+        @"id": @"announce", @"cmd": @"register", @"args": @{
+            @"bundleIdentifier": NSBundle.mainBundle.bundleIdentifier ?: @"",
+            @"bundleName": [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleName"] ?: @"",
+            @"pid": @(NSProcessInfo.processInfo.processIdentifier),
+            @"port": @(self.port)
+        }
+    } options:0 error:nil];
+    if (!json) {
+        return;
+    }
+    NSMutableData *line = [json mutableCopy];
+    [line appendBytes:"\n" length:1];
+
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+        int fd = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+        if (fd < 0) {
+            return;
+        }
+        int on = 1;
+        setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &on, sizeof(on));
+        struct timeval limit = { .tv_sec = 2, .tv_usec = 0 };
+        setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &limit, sizeof(limit));
+
+        struct sockaddr_in to = {0};
+        to.sin_len = sizeof(to);
+        to.sin_family = AF_INET;
+        to.sin_port = htons(FLEXBridgePortFirst);
+        to.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        if (connect(fd, (const struct sockaddr *)&to, sizeof(to)) == 0) {
+            send(fd, line.bytes, line.length, 0);
+        }
+        close(fd);
+    });
+}
+
 #pragma mark - Listening
 
 - (void)start {
@@ -135,21 +262,32 @@ NSError *FLEXBridgeError(NSString *format, ...) {
     }
     FLEXBridgeRegisterCommands(self);
 
-    for (int offset = 0; offset < FLEXBridgePortCount; offset++) {
+    self.isDirectory = FLEXBridgeHostsDirectory();
+    if (self.isDirectory) {
+        [self registerDirectoryCommands];
+    }
+
+    // The directory's port is reserved even when nothing is hosting it: an app
+    // must never take the one address meant to outlive every app.
+    int first = self.isDirectory ? 0 : 1;
+    int last = self.isDirectory ? 1 : FLEXBridgePortCount;
+    for (int offset = first; offset < last; offset++) {
         uint16_t port = (uint16_t)(FLEXBridgePortFirst + offset);
         int fd = [self bindPort:port];
         if (fd >= 0) {
             self.listenFD = fd;
             self.port = port;
             [self startAccepting];
-            NSLog(@"[FLEXBridge] listening on %u for %@ (remote access %@)",
+            [self keepAnnouncing];
+            NSLog(@"[FLEXBridge] listening on %u for %@ (%@, remote access %@)",
                   port, NSBundle.mainBundle.bundleIdentifier,
+                  self.isDirectory ? @"directory" : @"app",
                   self.token ? @"enabled" : @"loopback-only");
             return;
         }
     }
     NSLog(@"[FLEXBridge] no free port in %d-%d, giving up",
-          FLEXBridgePortFirst, FLEXBridgePortFirst + FLEXBridgePortCount - 1);
+          FLEXBridgePortFirst + first, FLEXBridgePortFirst + last - 1);
 }
 
 /// Returns a listening fd, or -1 when the port is taken (another app's bridge).

@@ -1956,6 +1956,7 @@ void FLEXBridgeRegisterCommands(FLEXBridge *bridge) {
             @"deviceName": UIDevice.currentDevice.name,
             @"hardware": FLEXBridgeHardware() ?: @"",
             @"port": @(bridge.port),
+            @"directory": @(bridge.isDirectory),
             @"remoteAccessEnabled": @(bridge.token != nil),
             @"screen": @{ @"width": @(screen.bounds.size.width),
                           @"height": @(screen.bounds.size.height),
