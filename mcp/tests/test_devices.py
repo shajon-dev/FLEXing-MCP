@@ -39,15 +39,18 @@ def forwards(monkeypatch, tmp_path):
     attached: list[str] = []
     started: dict[str, int] = {}
     taken: set[int] = set()
+    over_network: set[str] = set()
 
     monkeypatch.setenv("FLEX_MCP_STATE", str(tmp_path / "devices.db"))
-    monkeypatch.setattr(transport, "_devices", lambda: list(attached))
+    monkeypatch.setattr(transport, "_devices", lambda: {udid: False for udid in attached})
     # Answered for real, this reaches 127.0.0.1 and so depends on whether the
     # machine running the tests happens to have a forward up.
     monkeypatch.setattr(transport, "_already_forwarded", lambda first: first in taken)
 
-    def fake_spawn(udid, first):
+    def fake_spawn(udid, first, network=False):
         started[udid] = first
+        if network:
+            over_network.add(udid)
         return FakeProc()
 
     monkeypatch.setattr(transport, "_spawn", fake_spawn)
@@ -116,7 +119,7 @@ def test_one_phone_failing_leaves_the_other_working(forwards, monkeypatch):
     attached, _, _ = forwards
     attached[:] = ["AAA", "BBB"]
 
-    def half_broken(udid, first):
+    def half_broken(udid, first, network=False):
         if udid == "AAA":
             raise TransportError("iproxy did not start listening on 47300")
         return FakeProc()
@@ -181,7 +184,10 @@ def test_idevice_id_is_found_beside_iproxy(tmp_path, monkeypatch):
         transport, "config", lambda: {"udid": None, "iproxy_path": str(tmp_path / "iproxy")}
     )
 
-    assert transport._devices() == ["AAA", "BBB"]
+    # Both listings come from the same stub, so both phones look network-paired
+    # until the USB listing overrides them: what matters here is that the binary
+    # beside iproxy was found and run at all.
+    assert transport._devices() == {"AAA": False, "BBB": False}
 
 
 def test_a_block_another_process_forwards_is_used_not_fought_over(forwards):
@@ -221,3 +227,37 @@ def test_the_other_device_still_gets_its_own_forward(forwards):
 
     assert started == {"BBB": PORT_FIRST + PORT_COUNT}
     assert [slot.get("shared") is not None for slot in slots] == [True, False]
+
+
+def test_a_phone_on_wifi_is_forwarded_too(monkeypatch, tmp_path):
+    """usbmuxd carries a device paired for wireless sync as well as one on the
+    cable. Asking only for USB, which is the default, made a phone on Wi-Fi
+    invisible: the scan found nothing and said nothing about a device being
+    there. iproxy reaches it with -n, and the forward still lands on the
+    device's loopback, so no token is involved.
+    """
+    monkeypatch.setenv("FLEX_MCP_STATE", str(tmp_path / "devices.db"))
+    monkeypatch.setattr(transport, "_already_forwarded", lambda first: False)
+    monkeypatch.setattr(transport, "_listing", lambda network: ["WIFI"] if network else ["USB"])
+    monkeypatch.setattr(transport, "_idevice_id", lambda: "/usr/bin/idevice_id")
+    flags: dict[str, bool] = {}
+
+    def fake_spawn(udid, first, network=False):
+        flags[udid] = network
+        return FakeProc()
+
+    monkeypatch.setattr(transport, "_spawn", fake_spawn)
+    transport.stop_transport()
+    try:
+        transport.ensure_transport(rescan=True)
+        assert flags == {"USB": False, "WIFI": True}
+    finally:
+        transport.stop_transport()
+
+
+def test_usb_wins_for_a_phone_on_both(monkeypatch, tmp_path):
+    """A device paired for wireless sync and plugged in is listed twice. USB is
+    the faster path and does not vanish when the phone leaves the network."""
+    monkeypatch.setattr(transport, "_idevice_id", lambda: "/usr/bin/idevice_id")
+    monkeypatch.setattr(transport, "_listing", lambda network: ["BOTH"])
+    assert transport._devices() == {"BOTH": False}

@@ -76,7 +76,8 @@ def _blocks(udids: list[str]) -> dict[str, int]:
 def _assign() -> list[dict]:
     """Give each attached device a port block and start its iproxy."""
     global _slots
-    wanted = _blocks(_devices())
+    attached = _devices()
+    wanted = _blocks(sorted(attached))
 
     # A device that was unplugged, whose iproxy died, or that has moved to
     # another block: the forward we hold is not the one we want, so it goes
@@ -104,7 +105,8 @@ def _assign() -> list[dict]:
                 shared = True
             else:
                 try:
-                    _children[udid] = (_spawn(udid, first), first)
+                    child = _spawn(udid, first, network=attached.get(udid, False))
+                    _children[udid] = (child, first)
                 except TransportError as exc:
                     error = exc.message
         slot = {"udid": udid or None, "first": first, "error": error}
@@ -140,8 +142,18 @@ def _iproxy() -> str:
     return binary
 
 
-def _devices() -> list[str]:
-    """The UDIDs to forward, sorted so a device keeps its block across rescans.
+def _devices() -> dict[str, bool]:
+    """The UDIDs to forward, each with whether it is reached over the network.
+
+    usbmuxd carries a device paired for wireless sync as well as one on the
+    cable, and iproxy reaches it with -n. Asking only for USB devices, which is
+    the default, made a phone on Wi-Fi invisible: list_apps found nothing and
+    said nothing about a device being there.
+
+    Such a forward does not arrive on the device's loopback, unlike the USB one,
+    so the bridge treats it as remote and refuses it without a token. Measured
+    on a phone paired both ways: the app answers and says exactly that. One USB
+    session to run enable_wifi is still the price of a cable-free one.
 
     `FLEX_MCP_UDID` pins one. A single empty string means "whichever device
     iproxy picks", the fallback when idevice_id cannot be found at all: one phone
@@ -149,28 +161,51 @@ def _devices() -> list[str]:
     """
     pinned = config()["udid"]
     if pinned:
-        return [pinned]
-    # Beside iproxy when it is not on PATH. Both come from libimobiledevice, and
-    # a client launched from Finder inherits no shell PATH, only the iproxy path
-    # it was configured with: so without this, two phones would quietly collapse
-    # back to whichever one usbmuxd offered first.
+        return {pinned: _listed(pinned, network=True) and not _listed(pinned, network=False)}
+    if not _idevice_id():
+        return {"": False}
+    usb = _listing(network=False)
+    # USB wins for a device that is on both: it is the faster path and it does
+    # not disappear when the phone leaves the network.
+    return {**{udid: True for udid in _listing(network=True)}, **{udid: False for udid in usb}}
+
+
+def _idevice_id() -> str | None:
+    """Beside iproxy when it is not on PATH. Both come from libimobiledevice, and
+    a client launched from Finder inherits no shell PATH, only the iproxy path it
+    was configured with: so without this, two phones would quietly collapse back
+    to whichever one usbmuxd offered first.
+    """
     binary = shutil.which("idevice_id") or str(Path(_iproxy()).with_name("idevice_id"))
-    if not Path(binary).exists():
-        return [""]
+    return binary if Path(binary).exists() else None
+
+
+def _listing(network: bool) -> list[str]:
+    binary = _idevice_id()
+    if not binary:
+        return []
     try:
-        listed = subprocess.run([binary, "-l"], capture_output=True, text=True, timeout=5).stdout
+        shown = subprocess.run(
+            [binary, "-n" if network else "-l"], capture_output=True, text=True, timeout=5
+        ).stdout
     except (OSError, subprocess.SubprocessError):
-        return [""]
-    return sorted(line.strip() for line in listed.splitlines() if line.strip())
+        return []
+    return sorted(line.strip() for line in shown.splitlines() if line.strip())
 
 
-def _spawn(udid: str, first: int) -> subprocess.Popen:
+def _listed(udid: str, network: bool) -> bool:
+    return udid in _listing(network=network)
+
+
+def _spawn(udid: str, first: int, network: bool = False) -> subprocess.Popen:
     binary = _iproxy()
     # Local port out, device port in: the device always binds PORT_FIRST upwards.
     pairs = [f"{first + offset}:{port}" for offset, port in enumerate(PORTS)]
     argv = [binary]
     if udid:
         argv += ["-u", udid]
+    if network:
+        argv += ["-n"]
     argv += pairs
 
     try:
