@@ -634,39 +634,60 @@ static BOOL FLEXBridgeIsComponentKitClass(Class cls) {
 
 /// The class of the component mounted in this view, or nil.
 ///
-/// -mountedLayout returns RCLayout, whose first field is the component:
+/// Read out of the ivar, never by calling -mountedLayout. RCLayout holds a
+/// shared_ptr<const std::vector<RCLayoutChild>>, so the getter returns it by
+/// value and nothing here can run its destructor: every node inspected leaked a
+/// reference to a whole layout tree, which on a feed mounting thousands of
+/// components is not small, and calling into CK on a view that is mid-mount can
+/// trap. Reading the slot copies nothing and runs none of the app's code.
+///
+/// The first field is the component:
 ///   {RCLayout=@{CGSize=dd}{shared_ptr<const std::vector<RCLayoutChild>>=...}@}
-/// Forty-eight bytes, so it comes back indirectly and NSInvocation has to do
-/// the call. The encoding is checked before the pointer is read: if CK reorders
-/// that struct, saying nothing is right and guessing would hand back whatever
-/// now sits in the first slot. The component is not retained by the view, so it
-/// is validated before being messaged and nothing is kept.
-static NSString *FLEXBridgeMountedComponent(UIView *view) {
-    SEL mounted = NSSelectorFromString(@"mountedLayout");
-    if (![view respondsToSelector:mounted]) {
-        return nil;
+/// The encoding is checked before the pointer is read, so a reordered struct
+/// says nothing rather than handing back whatever now sits in the first slot.
+/// The component is not retained by the view, so it is validated before being
+/// messaged and nothing is kept.
+static BOOL FLEXBridgeIsLayoutEncoding(const char *type) {
+    if (!type || type[0] != '{') {
+        return NO;
     }
-    NSMethodSignature *signature = [view methodSignatureForSelector:mounted];
-    const char *encoding = signature.methodReturnType;
-    if (!encoding || strncmp(encoding, "{RCLayout=@", 11) != 0 ||
-        signature.methodReturnLength < sizeof(void *)) {
-        return nil;
+    const char *equals = strchr(type, '=');
+    if (!equals || (strncmp(type, "{RCLayout=", 10) != 0 &&
+                    strncmp(type, "{CKComponentLayout=", 19) != 0)) {
+        return NO;
     }
-
-    return FLEXBridgeSafeValue(^id{
-        NSInvocation *call = [NSInvocation invocationWithMethodSignature:signature];
-        call.selector = mounted;
-        call.target = view;
-        [call invoke];
-
-        void *buffer = calloc(1, signature.methodReturnLength);
-        if (!buffer) {
-            return nil;
+    // A field name is quoted ahead of its type when the encoding carries names.
+    const char *field = equals + 1;
+    if (*field == '"') {
+        const char *close = strchr(field + 1, '"');
+        if (!close) {
+            return NO;
         }
-        [call getReturnValue:buffer];
-        void *first = *(void **)buffer;
-        free(buffer);
+        field = close + 1;
+    }
+    return *field == '@';
+}
 
+static NSString *FLEXBridgeMountedComponent(UIView *view) {
+    Ivar layout = NULL;
+    for (Class cls = view.class; cls && !layout; cls = class_getSuperclass(cls)) {
+        unsigned int count = 0;
+        Ivar *ivars = class_copyIvarList(cls, &count);
+        for (unsigned int i = 0; i < count; i++) {
+            if (FLEXBridgeIsLayoutEncoding(ivar_getTypeEncoding(ivars[i]))) {
+                layout = ivars[i];
+                break;
+            }
+        }
+        free(ivars);
+    }
+    if (!layout) {
+        return nil;
+    }
+
+    void *slot = (uint8_t *)(__bridge void *)view + ivar_getOffset(layout);
+    return FLEXBridgeSafeValue(^id{
+        void *first = *(void **)slot;
         if (!first || !FLEXPointerIsValidObjcObject(first)) {
             return nil;
         }
