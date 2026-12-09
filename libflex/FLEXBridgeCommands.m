@@ -668,7 +668,7 @@ static BOOL FLEXBridgeIsLayoutEncoding(const char *type) {
     return *field == '@';
 }
 
-static NSString *FLEXBridgeMountedComponent(UIView *view) {
+static NSString *FLEXBridgeMountedComponent(UIView *view, BOOL *hasLayout) {
     Ivar layout = NULL;
     for (Class cls = view.class; cls && !layout; cls = class_getSuperclass(cls)) {
         unsigned int count = 0;
@@ -684,6 +684,7 @@ static NSString *FLEXBridgeMountedComponent(UIView *view) {
     if (!layout) {
         return nil;
     }
+    *hasLayout = YES;
 
     void *slot = (uint8_t *)(__bridge void *)view + ivar_getOffset(layout);
     return FLEXBridgeSafeValue(^id{
@@ -709,15 +710,25 @@ static NSString *FLEXBridgeStampComponentKit(UIView *view,
                                              NSString *inherited) {
     NSString *owner = inherited;
     if (FLEXBridgeIsComponentKitClass(view.class)) {
-        NSString *component = FLEXBridgeMountedComponent(view);
+        BOOL hasLayout = NO;
+        NSString *component = FLEXBridgeMountedComponent(view, &hasLayout);
         if (component) {
             node[@"componentRoot"] = @YES;
             node[@"mountedComponent"] = component;
             owner = component;
+        } else if (hasLayout) {
+            // A modern ComponentKit app is largely C++ components with no
+            // registered ObjC class, so there is often no name to give even
+            // with the layout in hand. Saying which of the two it is saves the
+            // reader deciding whether to keep looking.
+            node[@"componentView"] = @"ComponentKit mounts this, but its component is "
+                                      "not an Objective-C object: either a C++ component, "
+                                      "of which a modern ComponentKit app has many, or "
+                                      "nothing is mounted here at the moment";
         } else {
-            node[@"componentView"] = @"ComponentKit's, but no mounted component is "
-                                      "readable here: either it is not a hosting view, "
-                                      "or -mountedLayout is not there to ask";
+            node[@"componentView"] = @"ComponentKit's by name, but not a hosting view: "
+                                      "there is no mounted layout here to read, so the "
+                                      "component is on an ancestor";
         }
     }
     if (owner) {
