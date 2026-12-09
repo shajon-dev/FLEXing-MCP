@@ -3333,8 +3333,17 @@ void FLEXBridgeRegisterCommands(FLEXBridge *bridge) {
 
         NSMutableArray *out = [NSMutableArray new];
         NSCountedSet *senders = [NSCountedSet new];
+        NSUInteger unreadable = 0;
         for (FLEXSystemLogMessage *message in messages.reverseObjectEnumerator) {
             [senders addObject:message.sender ?: @"(none)"];
+            // os_log writes this itself when it cannot line a format string up
+            // with its arguments, and in a process whose formats live in images
+            // the reader has no metadata for that is every message. Counted
+            // before the filter, because "nothing matched" sent a session
+            // looking for a logging fault in its own code for several minutes.
+            if ([message.messageText containsString:@"<compose failure"]) {
+                unreadable++;
+            }
             if ((NSInteger)out.count >= limit) {
                 continue;  // keep counting senders, so the reply can say what is here
             }
@@ -3357,6 +3366,14 @@ void FLEXBridgeRegisterCommands(FLEXBridge *bridge) {
         NSString *note;
         if (!messages.count) {
             note = @"the stream just started; reproduce the problem and call again";
+        } else if (unreadable == messages.count) {
+            note = @"every buffered message failed to compose, so there is no text "
+                    "here to match against or to read, and nothing a filter can do "
+                    "will help. That placeholder is os_log's own, written when a "
+                    "format string cannot be lined up with its arguments, which is "
+                    "what happens for a process whose format strings live in images "
+                    "the reader holds no metadata for. Read the app's own log file "
+                    "with browse_files, or take the log from the Mac instead";
         } else if (!out.count) {
             note = @"nothing matched. `senders` lists what is actually in the "
                     "buffer. This reads one formatted os_log stream for this "
@@ -3367,8 +3384,8 @@ void FLEXBridgeRegisterCommands(FLEXBridge *bridge) {
             note = @"";
         }
         return @{
-            @"buffered": @(messages.count), @"messages": out,
-            @"senders": present, @"note": note
+            @"buffered": @(messages.count), @"unreadable": @(unreadable),
+            @"messages": out, @"senders": present, @"note": note
         };
     }];
 
