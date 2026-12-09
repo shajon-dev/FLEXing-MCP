@@ -26,9 +26,10 @@ from errors import TransportError
 
 _lock = threading.Lock()
 
-#: udid -> (iproxy, the local port its block starts at). The key is "" for the
-#: unpinned single-device case, where iproxy chooses the device itself.
-_children: dict[str, tuple[subprocess.Popen, int]] = {}
+#: udid -> (iproxy, the local port its block starts at, whether it was started
+#: in network mode). The key is "" for the unpinned single-device case, where
+#: iproxy chooses the device itself.
+_children: dict[str, tuple[subprocess.Popen, int, bool]] = {}
 _slots: list[dict] = []
 
 #: Devices whose block another process already forwards, so we never started a
@@ -50,7 +51,7 @@ def ensure_transport(rescan: bool = False) -> list[dict]:
     if config()["mode"] == "wifi":
         return [{"udid": None, "first": PORT_FIRST, "error": None}]
     with _lock:
-        alive = all(proc.poll() is None for proc, _ in _children.values())
+        alive = all(proc.poll() is None for proc, _, _ in _children.values())
         if _slots and alive and not rescan:
             return list(_slots)
         return _assign()
@@ -79,11 +80,20 @@ def _assign() -> list[dict]:
     attached = _devices()
     wanted = _blocks(sorted(attached))
 
-    # A device that was unplugged, whose iproxy died, or that has moved to
-    # another block: the forward we hold is not the one we want, so it goes
-    # rather than being left to hold ports nothing reads.
-    for udid, (proc, first) in list(_children.items()):
-        if wanted.get(udid) != first or proc.poll() is not None:
+    # A device that was unplugged, whose iproxy died, that has moved to another
+    # block, or that has changed how it is reached: the forward we hold is not
+    # the one we want, so it goes rather than being left to hold ports nothing
+    # reads. The mode matters as much as the block. A -n forward started while
+    # the phone was only on Wi-Fi was kept after the cable went in, because it
+    # was the right block and still alive, and a network forward does not arrive
+    # on the device's loopback: every call then came back "needs a token" with
+    # the cable plugged in, which is the one thing it was not.
+    for udid, (proc, first, network) in list(_children.items()):
+        if (
+            wanted.get(udid) != first
+            or proc.poll() is not None
+            or network != attached.get(udid, False)
+        ):
             _kill(proc)
             del _children[udid]
     for udid, first in list(_borrowed.items()):
@@ -105,8 +115,9 @@ def _assign() -> list[dict]:
                 shared = True
             else:
                 try:
-                    child = _spawn(udid, first, network=attached.get(udid, False))
-                    _children[udid] = (child, first)
+                    network = attached.get(udid, False)
+                    child = _spawn(udid, first, network=network)
+                    _children[udid] = (child, first, network)
                 except TransportError as exc:
                     error = exc.message
         slot = {"udid": udid or None, "first": first, "error": error}
@@ -272,7 +283,7 @@ def stop_transport() -> None:
         children, _slots = list(_children.values()), []
         _children.clear()
         _borrowed.clear()
-    for proc, _ in children:
+    for proc, _, _ in children:
         _kill(proc)
 
 

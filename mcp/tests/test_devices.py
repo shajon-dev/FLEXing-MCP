@@ -263,6 +263,29 @@ def test_usb_wins_for_a_phone_on_both(monkeypatch, tmp_path):
     assert transport._devices() == {"BOTH": False}
 
 
+def test_a_network_forward_goes_when_the_cable_arrives(forwards, monkeypatch) -> None:
+    """Read off a real Mac: the SE was forwarded with -n while it was only on
+    Wi-Fi, then plugged in. The child was the right block and still alive, so it
+    was kept, and a network forward does not land on the device's loopback: every
+    call came back "this device needs a token" with the cable in, which sent two
+    sessions after a token that was never the problem.
+    """
+    attached, _, _ = forwards
+    attached[:] = ["AAA"]
+    mode = {"AAA": True}
+    monkeypatch.setattr(transport, "_devices", lambda: dict(mode))
+
+    transport.ensure_transport(rescan=True)
+    stale = transport._children["AAA"][0]
+    assert transport._children["AAA"][2] is True
+
+    mode["AAA"] = False
+    transport.ensure_transport(rescan=True)
+    assert transport._children["AAA"][2] is False
+    # And the old one is not left holding the block it no longer serves.
+    assert stale.poll() is not None
+
+
 def test_a_trip_over_usb_keeps_the_wifi_credentials() -> None:
     """Going to USB used to clear the host and the token, so the only way back
     was enable_wifi, which runs over the cable that was missing in the first
