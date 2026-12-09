@@ -1245,16 +1245,18 @@ static NSDictionary *FLEXBridgeAccessibilityNode(id element, NSInteger depth, NS
 
 /// FLEX can't synthesize a real touch, so "tapping" means firing whatever the
 /// view would have fired: a control's actions, or a recognizer's target/action.
-/// Everything `view` could fire, best first: a control's own action, then a
-/// single-tap recognizer, then the rest. The order is what lets `tap` fire one
-/// thing and have it be the right one, instead of sending a long press and a
-/// double tap along with the tap and navigating the app somewhere nobody asked.
+/// Everything `view` could fire, split by whether it answers a tap at all: a
+/// control's own action and a single-tap recognizer go in `labels`, a long
+/// press, a double tap and the rest in `rest`. Keeping them apart is what lets
+/// `tap` fire one thing and have it be the right one, instead of sending a long
+/// press and a double tap along with the tap and navigating the app somewhere
+/// nobody asked -- and it lets the caller walk past a view that can only answer
+/// something other than a tap.
 static void FLEXBridgeCollectActions(UIView *view,
                                      NSMutableArray<NSString *> *labels,
-                                     NSMutableArray *blocks) {
-    NSMutableArray<NSString *> *rest = [NSMutableArray new];
-    NSMutableArray *restBlocks = [NSMutableArray new];
-
+                                     NSMutableArray *blocks,
+                                     NSMutableArray<NSString *> *rest,
+                                     NSMutableArray *restBlocks) {
     if ([view isKindOfClass:UIControl.class]) {
         UIControl *control = (UIControl *)view;
         if (control.allTargets.count) {
@@ -1305,8 +1307,6 @@ static void FLEXBridgeCollectActions(UIView *view,
         }
     }
 
-    [labels addObjectsFromArray:rest];
-    [blocks addObjectsFromArray:restBlocks];
 }
 
 #pragma mark - Describe
@@ -2602,13 +2602,23 @@ void FLEXBridgeRegisterCommands(FLEXBridge *bridge) {
         // is often a label inside the button you meant.
         NSMutableArray<NSString *> *candidates = [NSMutableArray new];
         NSMutableArray *blocks = [NSMutableArray new];
+        NSMutableArray<NSString *> *other = [NSMutableArray new];
+        NSMutableArray *otherBlocks = [NSMutableArray new];
         UIView *responder = view;
+        // Anything at all used to end the walk, so one recognizer that cannot
+        // answer a tap hid the handler one view up: a tab bar item whose only
+        // recognizer was a tweak's long press reported that as the best
+        // candidate for a plain tap, and the tab never switched. Only something
+        // that answers a tap stops the search now.
         for (int i = 0; i < 6 && responder && !candidates.count; i++) {
-            FLEXBridgeCollectActions(responder, candidates, blocks);
+            FLEXBridgeCollectActions(responder, candidates, blocks, other, otherBlocks);
             if (!candidates.count) {
                 responder = responder.superview;
             }
         }
+        BOOL answersTap = candidates.count > 0;
+        [candidates addObjectsFromArray:other];
+        [blocks addObjectsFromArray:otherBlocks];
 
         // One action by default. Firing every recognizer on a view sends a long
         // press and a double tap with the tap, which on a real account navigates
@@ -2616,7 +2626,10 @@ void FLEXBridgeRegisterCommands(FLEXBridge *bridge) {
         BOOL every = FLEXBridgeBool(args, @"all", NO);
         BOOL dryRun = FLEXBridgeBool(args, @"dry_run", NO);
         NSArray<NSString *> *fired = @[];
-        if (!dryRun && blocks.count) {
+        // Firing a long press because nothing else was there is not tapping,
+        // and it is how a settings panel opened instead of a tab switching.
+        // all=true already means "including long presses", so it is the opt-in.
+        if (!dryRun && blocks.count && (answersTap || every)) {
             NSArray *chosen = every ? blocks : @[blocks.firstObject];
             for (void (^fire)(void) in chosen) {
                 fire();
@@ -2628,6 +2641,12 @@ void FLEXBridgeRegisterCommands(FLEXBridge *bridge) {
         if (!candidates.count) {
             note = @"no control actions or gesture targets found; this is not a "
                     "real touch, so use a WebDriverAgent-based tool for that";
+        } else if (!answersTap) {
+            note = @"nothing from this view up answers a tap: every candidate is a "
+                    "long press, a multiple tap or another recognizer that a tap "
+                    "would not trigger, so none was fired and this element cannot "
+                    "be tapped through the bridge. Pass all=true to fire them "
+                    "anyway, knowing they do something other than tapping";
         } else if (dryRun) {
             note = @"dry_run: nothing was fired. `candidates` is what a real call "
                     "would fire, best first";
