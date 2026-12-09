@@ -29,7 +29,7 @@ def register(mcp: MCPServer) -> None:
         force: Force = None,
         app: App = None,
     ) -> Reply:
-        """Look at a class. Given an exact class name you get the whole picture: methods, properties, ivars, protocols, superclass chain, instance size and the image it came from. Given a partial name you get every loaded class that matches, so you can find the right one first. One call either way. An exact name is also the safe one: matching a partial name has to read every loaded class, which can abort an app with Swift classes that cannot be realized."""  # noqa: E501
+        """Look at a class. Given an exact class name you get the whole picture: methods, properties, ivars, protocols, superclass chain, instance size and the image it came from. Given a partial name you get every loaded class that matches, so you can find the right one first. One call either way. An exact name is also the safer one: matching a partial name has to read every loaded class, which can abort an app with Swift classes that cannot be realized. Safer, not safe: reading one class reaches its methods, properties and ivars, and an app has been seen to die on an exact name too, so on a Swift-heavy app expect this to be able to kill it."""  # noqa: E501
         # Only a refusal means the name is not an exact class; a TransportError
         # means nothing answered, and must not be reported as a failed match.
         try:

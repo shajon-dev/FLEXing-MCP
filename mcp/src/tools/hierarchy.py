@@ -49,6 +49,8 @@ def register(mcp: MCPServer) -> None:
         Pass `address` to work on one element's neighbourhood instead of every window: you get that element's subtree plus the chain of views above it. That is the step after select_element, the tree as FLEX shows it from that position, and it keeps a big app's thousands of views out of the reply.
 
         A ComponentKit node names the component mounted in it. Where that cannot be read the node says so in `componentView` rather than guessing: `componentOwner` is only ever a component class, never the view's own.
+
+        Walking a tree reads live views, and on a Swift-heavy app that is not free of risk: a reply that stops arriving means the app went, and reporting it is all the bridge can do. Keep `depth` and the subtree small on an app you cannot afford to lose.
         """  # noqa: E501
         return text(
             ask(
