@@ -74,6 +74,13 @@ def test_force_is_left_out_when_not_asked_for(client: StdioClient, bridge: FakeB
     assert "force" not in bridge.seen_args["instances"]
 
 
+def test_a_file_can_be_read_from_the_end(client: StdioClient, bridge: FakeBridge) -> None:
+    """Only the first bytes were reachable, so the tail of a growing log was
+    not: a 195KB trace file meant its oldest 14KB and nothing else."""
+    client.call("browse_files", {"path": "/tmp/x.log", "offset": -4096})
+    assert bridge.seen_args["files"]["offset"] == -4096
+
+
 def test_token_is_sent_on_wifi(client: StdioClient, bridge: FakeBridge) -> None:
     """Wi-Fi is the only mode that authenticates: over USB the bridge trusts a
     loopback peer, and sending a token there would be noise."""

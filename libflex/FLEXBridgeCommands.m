@@ -3229,16 +3229,31 @@ void FLEXBridgeRegisterCommands(FLEXBridge *bridge) {
         }
 
         NSInteger maxBytes = FLEXBridgeInt(args, @"max_bytes", 256 * 1024);
-        NSData *data = [NSData dataWithContentsOfFile:path];
+        // Mapped, so reaching the end of a large file does not pull all of it in.
+        NSData *data = [NSData dataWithContentsOfFile:path
+                                             options:NSDataReadingMappedIfSafe
+                                               error:nil];
         if (!data) {
             *error = FLEXBridgeError(@"could not read %@", path);
             return nil;
         }
-        NSData *slice = [data subdataWithRange:NSMakeRange(0, MIN((NSUInteger)maxBytes, data.length))];
+
+        // A negative offset counts back from the end, which is the only way to
+        // reach the tail of a log that is still being written: by the time a
+        // caller could work an offset out from `size`, the size has moved. Only
+        // the first bytes were reachable before, so a 195KB trace file meant the
+        // oldest 14KB of it and nothing else.
+        NSInteger offset = FLEXBridgeInt(args, @"offset", 0);
+        NSUInteger start = offset < 0
+            ? (NSUInteger)MAX((NSInteger)0, (NSInteger)data.length + offset)
+            : MIN((NSUInteger)offset, data.length);
+        NSUInteger length = MIN((NSUInteger)MAX((NSInteger)0, maxBytes), data.length - start);
+        NSData *slice = [data subdataWithRange:NSMakeRange(start, length)];
         NSString *text = [[NSString alloc] initWithData:slice encoding:NSUTF8StringEncoding];
         NSMutableDictionary *result = [@{
-            @"path": path, @"size": @(data.length), @"returned": @(slice.length),
-            @"truncated": @(slice.length < data.length)
+            @"path": path, @"size": @(data.length), @"offset": @(start),
+            @"returned": @(slice.length),
+            @"truncated": @(start + slice.length < data.length)
         } mutableCopy];
         // Text when it decodes, base64 when it doesn't: plists and images
         // both show up here.

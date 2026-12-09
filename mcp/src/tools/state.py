@@ -59,6 +59,17 @@ def register(mcp: MCPServer) -> None:
             int | None, Field(description="Maximum results for find. Default 100.")
         ] = None,
         max_bytes: Annotated[int | None, Field(description="For read. Default 262144.")] = None,
+        offset: Annotated[
+            int | None,
+            Field(
+                description=(
+                    "For read: where to start, in bytes. Negative counts back from the "
+                    "end, which is how to reach the tail of a log that is still being "
+                    "written -- by the time you could work an offset out from `size`, "
+                    "the size has moved. Default 0, the start."
+                )
+            ),
+        ] = None,
         app: App = None,
     ) -> Reply:
         """List a directory or read a file inside the app's sandbox, starting at its home directory; which of the two happens follows from what the path is. Text comes back as text, anything else as base64. For looking at the Core Data store, a plist, a downloaded JSON cache or a crash breadcrumb file. With `find` and no `path`, the app's shared App Group containers are searched as well as the home directory: a tweak's own log usually lives in one of those, and a search that skips them reports nothing for a file that is being written. The reply's `roots` says what was searched."""  # noqa: E501
@@ -71,6 +82,7 @@ def register(mcp: MCPServer) -> None:
                 find=find,
                 limit=limit,
                 max_bytes=max_bytes,
+                offset=offset,
             )
         )
 
