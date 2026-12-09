@@ -50,7 +50,9 @@ def register(mcp: MCPServer) -> None:
                 description=(
                     "One entry per colon in the selector. Same value shapes as "
                     'set_property: JSON scalars, {"address":"0x..."}, {"class":"UIView"}, '
-                    '{"type":"rect",...}.'
+                    '{"type":"rect",...}, and an ordered array of numbers for any other '
+                    "struct, laid out against the argument's own encoding: "
+                    "[[1.09,0,0,1.09,0,39]] for setTransform:."
                 )
             ),
         ] = None,

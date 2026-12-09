@@ -507,6 +507,114 @@ static id FLEXBridgeSummarize(id value, NSInteger depth) {
     return out;
 }
 
+/// An NSValue of exactly this struct, laid out from an ordered array of numbers.
+///
+/// The encoding already says what is wanted: {CGAffineTransform=dddddd} is six
+/// doubles, and naming each struct by hand would be work the type is doing
+/// already. CATransform3D, CGVector, UIOffset, NSRange and CMTime all arrive the
+/// same way, and an array is the shape a caller reaches for first.
+///
+/// This matters most in a ComponentKit app, where setting a frame is reverted
+/// before the next call and a transform is the only change that survives a
+/// re-mount: without this, the one lever that sticks could not be expressed.
+static NSValue *FLEXBridgeStructFromScalars(const char *encoding, NSArray *scalars,
+                                            NSError **error) {
+    const char *fields = strchr(encoding, '=');
+    if (!fields) {
+        *error = FLEXBridgeError(@"%s carries no field types, so an array of numbers "
+                                  "cannot be laid out into it", encoding);
+        return nil;
+    }
+
+    NSUInteger total = 0;
+    NSGetSizeAndAlignment(encoding, &total, NULL);
+    if (!total) {
+        *error = FLEXBridgeError(@"%s has no size the runtime will report", encoding);
+        return nil;
+    }
+    void *buffer = calloc(1, total);
+    NSUInteger offset = 0;
+    NSUInteger taken = 0;
+
+    for (const char *field = fields + 1; *field && *field != '}'; field++) {
+        if (!strchr("cCsSiIlLqQfdB", *field)) {
+            free(buffer);
+            *error = FLEXBridgeError(@"%s holds a field of type '%c'; only a struct of "
+                                      "plain numbers can be built from an array",
+                                     encoding, *field);
+            return nil;
+        }
+        if (taken >= scalars.count) {
+            free(buffer);
+            *error = FLEXBridgeError(@"%s wants more numbers than the %lu given",
+                                     encoding, (unsigned long)scalars.count);
+            return nil;
+        }
+        id entry = scalars[taken];
+        if (![entry isKindOfClass:NSNumber.class]) {
+            free(buffer);
+            *error = FLEXBridgeError(@"%s wants numbers; item %lu is %@", encoding,
+                                     (unsigned long)taken, [entry class]);
+            return nil;
+        }
+
+        char one[2] = { *field, 0 };
+        NSUInteger size = 0, align = 1;
+        NSGetSizeAndAlignment(one, &size, &align);
+        offset = align ? (offset + align - 1) / align * align : offset;
+        void *slot = (uint8_t *)buffer + offset;
+        NSNumber *number = entry;
+        switch (*field) {
+            // Integers go through longLongValue: a doubleValue round trip loses
+            // the low bits of anything past 2^53, and CMTime counts in those.
+            case 'c': *(char *)slot = (char)number.longLongValue; break;
+            case 'C': *(unsigned char *)slot = (unsigned char)number.longLongValue; break;
+            case 'B': *(bool *)slot = number.boolValue; break;
+            case 's': *(short *)slot = (short)number.longLongValue; break;
+            case 'S': *(unsigned short *)slot = (unsigned short)number.longLongValue; break;
+            case 'i': *(int *)slot = (int)number.longLongValue; break;
+            case 'I': *(unsigned int *)slot = (unsigned int)number.longLongValue; break;
+            case 'l': *(long *)slot = (long)number.longLongValue; break;
+            case 'L': *(unsigned long *)slot = (unsigned long)number.unsignedLongLongValue; break;
+            case 'q': *(long long *)slot = number.longLongValue; break;
+            case 'Q': *(unsigned long long *)slot = number.unsignedLongLongValue; break;
+            case 'f': *(float *)slot = number.floatValue; break;
+            case 'd': *(double *)slot = number.doubleValue; break;
+        }
+        offset += size;
+        taken++;
+    }
+
+    if (taken != scalars.count) {
+        free(buffer);
+        *error = FLEXBridgeError(@"%s takes %lu numbers; %lu were given", encoding,
+                                 (unsigned long)taken, (unsigned long)scalars.count);
+        return nil;
+    }
+    NSValue *value = [NSValue valueWithBytes:buffer objCType:encoding];
+    free(buffer);
+    return value;
+}
+
+/// The struct encoding of a member, so an array can be laid out into it without
+/// the caller naming the type. The property first, then the ivar: a struct
+/// written straight to an ivar is the fallback `set` already has.
+static NSString *FLEXBridgeStructEncodingFor(Class cls, NSString *name) {
+    for (Class step = cls; step; step = class_getSuperclass(step)) {
+        objc_property_t property = class_getProperty(step, name.UTF8String);
+        if (property) {
+            char *declared = property_copyAttributeValue(property, "T");
+            NSString *encoding = declared ? @(declared) : nil;
+            free(declared);
+            return [encoding hasPrefix:@"{"] ? encoding : nil;
+        }
+    }
+    FLEXIvar *ivar = [FLEXIvar named:name onClass:cls]
+        ?: [FLEXIvar named:[@"_" stringByAppendingString:name] onClass:cls];
+    NSString *encoding = ivar.typeEncoding;
+    return [encoding hasPrefix:@"{"] ? encoding : nil;
+}
+
 /// The inverse: a JSON argument becomes an ObjC object.
 static id FLEXBridgeUnbox(id json, NSError **error) {
     if (!json || [json isKindOfClass:NSNull.class]) {
@@ -549,7 +657,10 @@ static id FLEXBridgeUnbox(id json, NSError **error) {
         if ([type isEqualToString:@"dictionary"]) {
             return spec[@"value"];
         }
-        *error = FLEXBridgeError(@"don't know how to build a value from %@", spec);
+        *error = FLEXBridgeError(@"don't know how to build a value from %@. A struct "
+                                  "with no name here, a transform among them, is an "
+                                  "ordered array of its numbers instead: the member's "
+                                  "own type says how to lay it out", spec);
         return nil;
     }
     *error = FLEXBridgeError(@"unsupported argument %@", json);
@@ -985,17 +1096,28 @@ static BOOL FLEXBridgeSetArgument(NSInvocation *invocation, NSInteger index,
         return YES;
     }
     if (type[0] == '{') {
-        id boxed = FLEXBridgeUnbox(json, error);
-        if (*error) {
-            return NO;
+        NSValue *value = nil;
+        if ([json isKindOfClass:NSArray.class]) {
+            // The encoding is right here, so any struct of numbers can be built
+            // without a name of its own.
+            value = FLEXBridgeStructFromScalars(type, json, error);
+            if (*error) {
+                return NO;
+            }
+        } else {
+            id boxed = FLEXBridgeUnbox(json, error);
+            if (*error) {
+                return NO;
+            }
+            if (![boxed isKindOfClass:NSValue.class]) {
+                *error = FLEXBridgeError(@"argument %ld wants struct %s; pass an ordered "
+                                          "array of its numbers, or "
+                                          "{\"type\":\"rect|point|size|insets\",...}",
+                                         (long)(index - 2), type);
+                return NO;
+            }
+            value = boxed;
         }
-        if (![boxed isKindOfClass:NSValue.class]) {
-            *error = FLEXBridgeError(@"argument %ld wants struct %s; pass "
-                                      "{\"type\":\"rect|point|size|insets\",...}",
-                                     (long)(index - 2), type);
-            return NO;
-        }
-        NSValue *value = boxed;
         NSUInteger size = 0;
         NSGetSizeAndAlignment(value.objCType, &size, NULL);
         void *buffer = calloc(1, size);
@@ -2269,9 +2391,22 @@ void FLEXBridgeRegisterCommands(FLEXBridge *bridge) {
             return nil;
         }
 
-        id value = FLEXBridgeUnbox(args[@"value"], error);
-        if (*error) {
-            return nil;
+        id raw = args[@"value"];
+        id value = nil;
+        if ([raw isKindOfClass:NSArray.class]) {
+            NSString *encoding = FLEXBridgeStructEncodingFor([target class], name);
+            if (encoding) {
+                value = FLEXBridgeStructFromScalars(encoding.UTF8String, raw, error);
+                if (*error) {
+                    return nil;
+                }
+            }
+        }
+        if (!value) {
+            value = FLEXBridgeUnbox(raw, error);
+            if (*error) {
+                return nil;
+            }
         }
 
         BOOL forceIvar = [FLEXBridgeString(args, @"kind") isEqualToString:@"ivar"];

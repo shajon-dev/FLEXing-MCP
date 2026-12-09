@@ -124,9 +124,14 @@ Value = Annotated[
         description=(
             "The new value. A JSON scalar for numbers, strings and booleans; "
             '{"type":"rect","x":0,"y":0,"width":100,"height":40} for a frame; '
-            '{"type":"point"|"size"|"insets",...} for the other structs; '
+            '{"type":"point"|"size"|"insets",...} for the other named structs; '
             '{"type":"color","r":1,"g":0,"b":0,"a":1} for a colour; {"address":"0x..."} '
-            'or {"class":"UIView"} for another object.'
+            'or {"class":"UIView"} for another object. Any other struct of numbers is '
+            "an ordered array of its fields, read against the member's own type: "
+            "[1.09,0,0,1.09,0,39] sets a CGAffineTransform, and CATransform3D, "
+            "UIOffset, CGVector, NSRange and CMTime work the same way. In a "
+            "ComponentKit app a transform is often the only change that survives, "
+            "since a frame is put back before your next call."
         )
     ),
 ]

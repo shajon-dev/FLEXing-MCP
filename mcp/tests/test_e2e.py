@@ -81,6 +81,16 @@ def test_a_file_can_be_read_from_the_end(client: StdioClient, bridge: FakeBridge
     assert bridge.seen_args["files"]["offset"] == -4096
 
 
+def test_a_struct_value_travels_as_an_array(client: StdioClient, bridge: FakeBridge) -> None:
+    """A transform is six numbers and the member's own encoding says so, so it
+    needs no named type -- but only if the list arrives as a list."""
+    client.call(
+        "set_property",
+        {"name": "transform", "value": [1.08884, 0, 0, 1.08884, 0, 39], "address": "0x1"},
+    )
+    assert bridge.seen_args["set"]["value"] == [1.08884, 0, 0, 1.08884, 0, 39]
+
+
 def test_token_is_sent_on_wifi(client: StdioClient, bridge: FakeBridge) -> None:
     """Wi-Fi is the only mode that authenticates: over USB the bridge trusts a
     loopback peer, and sending a token there would be noise."""
