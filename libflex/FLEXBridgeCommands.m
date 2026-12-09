@@ -957,6 +957,45 @@ static NSDictionary *FLEXBridgeControllerNode(UIViewController *controller, NSIn
 #pragma mark - Images
 
 /// Composites every window, so the result matches what's actually on screen.
+/// Layers the renderer cannot draw.
+///
+/// A capture walks the layer tree and composites what Core Animation holds, so a
+/// layer whose contents live on the GPU or in another process has nothing there
+/// and comes back as a hole. An empty area that is a capture limit and an empty
+/// area that is an empty screen looked identical in the reply, which cost a
+/// session three trips back to its user to ask what was on the phone.
+static BOOL FLEXBridgeLayerCannotRender(CALayer *layer) {
+    static NSArray<NSString *> *names = nil;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        names = @[@"AVPlayerLayer", @"AVSampleBufferDisplayLayer", @"CAMetalLayer",
+                  @"CAEAGLLayer", @"CALayerHost", @"CARemoteLayer"];
+    });
+    for (NSString *name in names) {
+        Class cls = NSClassFromString(name);
+        if (cls && [layer isKindOfClass:cls]) {
+            return YES;
+        }
+    }
+    return NO;
+}
+
+static void FLEXBridgeCollectBlankRegions(UIView *view, NSMutableArray *out) {
+    if (view.hidden || view.alpha < 0.01 || out.count >= 32) {
+        return;
+    }
+    if (FLEXBridgeLayerCannotRender(view.layer)) {
+        [out addObject:@{ @"class": NSStringFromClass(view.class),
+                          @"layer": NSStringFromClass(view.layer.class),
+                          @"address": FLEXBridgeAddress(view),
+                          @"windowRect": FLEXBridgeRectDict([view convertRect:view.bounds
+                                                                      toView:nil]) }];
+    }
+    for (UIView *subview in view.subviews) {
+        FLEXBridgeCollectBlankRegions(subview, out);
+    }
+}
+
 static UIImage *FLEXBridgeScreenImage(void) {
     CGRect bounds = UIScreen.mainScreen.bounds;
     UIGraphicsBeginImageContextWithOptions(bounds.size, NO, 0.0);
@@ -2620,17 +2659,20 @@ void FLEXBridgeRegisterCommands(FLEXBridge *bridge) {
 
     FLEX_CMD("screenshot") {
         UIImage *image = nil;
+        UIView *subject = nil;
         if (args[@"address"]) {
             id target = FLEXBridgeResolve(args[@"address"], error);
             if (*error) {
                 return nil;
             }
             if ([target isKindOfClass:UIView.class]) {
+                subject = target;
                 image = [FLEXUtility previewImageForView:target];
             } else if ([target isKindOfClass:CALayer.class]) {
                 image = [FLEXUtility previewImageForLayer:target];
             } else if ([target isKindOfClass:UIViewController.class]) {
-                image = [FLEXUtility previewImageForView:[target view]];
+                subject = [target view];
+                image = [FLEXUtility previewImageForView:subject];
             } else if ([target isKindOfClass:UIImage.class]) {
                 image = target;
             } else {
@@ -2642,7 +2684,37 @@ void FLEXBridgeRegisterCommands(FLEXBridge *bridge) {
             image = FLEXBridgeScreenImage();
         }
         NSDictionary *encoded = FLEXBridgeEncodeImage(image, args, error);
-        if (!encoded || !FLEXBridgeImageLooksBlank(image)) {
+        if (!encoded) {
+            return nil;
+        }
+
+        // What was in the frame but could not be drawn, so a hole in the picture
+        // can be told from nothing being there.
+        NSMutableArray *holes = [NSMutableArray new];
+        if (subject) {
+            FLEXBridgeCollectBlankRegions(subject, holes);
+        } else {
+            for (UIWindow *window in FLEXUtility.allWindows) {
+                if (!window.hidden && !FLEXBridgeIsDebuggerView(window)) {
+                    FLEXBridgeCollectBlankRegions(window, holes);
+                }
+            }
+        }
+        if (holes.count) {
+            NSMutableDictionary *withHoles = [encoded mutableCopy];
+            withHoles[@"blankRegions"] = holes;
+            withHoles[@"note"] = @"the areas in `blankRegions` are empty in this "
+                "picture because their contents are on the GPU or in another "
+                "process, not because nothing is there: video, Metal, OpenGL and "
+                "hosted layers are not part of what a layer-tree capture can "
+                "draw. Judge those areas by geometry, or have someone look at "
+                "the screen";
+            if (FLEXBridgeImageLooksBlank(image)) {
+                withHoles[@"blank"] = @YES;
+            }
+            return withHoles;
+        }
+        if (!FLEXBridgeImageLooksBlank(image)) {
             return encoded;
         }
         NSMutableDictionary *flagged = [encoded mutableCopy];
