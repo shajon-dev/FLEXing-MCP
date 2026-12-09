@@ -695,6 +695,37 @@ static NSString *FLEXBridgeMountedComponent(UIView *view) {
     });
 }
 
+/// Stamp a node with what ComponentKit says about this view, and hand back the
+/// component subtree it sits in.
+///
+/// `componentOwner` is only ever a component class. It used to fall back to the
+/// view's own class when no component could be read, which reads as "this is the
+/// component": a session looking for the component that mounts a Reels card was
+/// handed CKAnimationComponentPassthroughView, a view class, and went hunting
+/// for a component by that name. A ComponentKit view with nothing readable now
+/// says that instead of claiming to be a root.
+static NSString *FLEXBridgeStampComponentKit(UIView *view,
+                                             NSMutableDictionary *node,
+                                             NSString *inherited) {
+    NSString *owner = inherited;
+    if (FLEXBridgeIsComponentKitClass(view.class)) {
+        NSString *component = FLEXBridgeMountedComponent(view);
+        if (component) {
+            node[@"componentRoot"] = @YES;
+            node[@"mountedComponent"] = component;
+            owner = component;
+        } else {
+            node[@"componentView"] = @"ComponentKit's, but no mounted component is "
+                                      "readable here: either it is not a hosting view, "
+                                      "or -mountedLayout is not there to ask";
+        }
+    }
+    if (owner) {
+        node[@"componentOwner"] = owner;
+    }
+    return owner;
+}
+
 static NSDictionary *FLEXBridgeViewNode(UIView *view, NSInteger depth, FLEXBridgeWalk *walk) {
     if (walk->remaining-- <= 0) {
         return @{ @"truncated": @YES };
@@ -754,17 +785,7 @@ static NSDictionary *FLEXBridgeViewNode(UIView *view, NSInteger depth, FLEXBridg
 
     NSMutableArray *children = [NSMutableArray new];
     NSString *outerOwner = walk->ckOwner;
-    if (FLEXBridgeIsComponentKitClass(view.class)) {
-        node[@"componentRoot"] = @YES;
-        NSString *component = FLEXBridgeMountedComponent(view);
-        if (component) {
-            node[@"mountedComponent"] = component;
-        }
-        walk->ckOwner = component ?: NSStringFromClass(view.class);
-    }
-    if (walk->ckOwner) {
-        node[@"componentOwner"] = walk->ckOwner;
-    }
+    walk->ckOwner = FLEXBridgeStampComponentKit(view, node, walk->ckOwner);
     for (UIView *subview in view.subviews) {
         if (!walk->includeHidden && subview.hidden) {
             walk->hiddenSkipped++;
@@ -2138,17 +2159,7 @@ void FLEXBridgeRegisterCommands(FLEXBridge *bridge) {
                     step[@"subviewIndex"] = step_view.superview
                         ? @([step_view.superview.subviews indexOfObject:step_view])
                         : NSNull.null;
-                    if (FLEXBridgeIsComponentKitClass(step_view.class)) {
-                        step[@"componentRoot"] = @YES;
-                        NSString *component = FLEXBridgeMountedComponent(step_view);
-                        if (component) {
-                            step[@"mountedComponent"] = component;
-                        }
-                        ckOwner = component ?: NSStringFromClass(step_view.class);
-                    }
-                    if (ckOwner) {
-                        step[@"componentOwner"] = ckOwner;
-                    }
+                    ckOwner = FLEXBridgeStampComponentKit(step_view, step, ckOwner);
                     [steps addObject:step];
                 }
                 NSMutableDictionary *leaf = steps.lastObject;

@@ -47,6 +47,8 @@ def register(mcp: MCPServer) -> None:
         """The live UIView tree: class names, frames in both view and window coordinates, text, accessibility labels, visibility, and the view controller that owns each node. Every node carries an `address` the other tools take.
 
         Pass `address` to work on one element's neighbourhood instead of every window: you get that element's subtree plus the chain of views above it. That is the step after select_element, the tree as FLEX shows it from that position, and it keeps a big app's thousands of views out of the reply.
+
+        A ComponentKit node names the component mounted in it. Where that cannot be read the node says so in `componentView` rather than guessing: `componentOwner` is only ever a component class, never the view's own.
         """  # noqa: E501
         return text(
             ask(
