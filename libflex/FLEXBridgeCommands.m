@@ -2876,14 +2876,61 @@ void FLEXBridgeRegisterCommands(FLEXBridge *bridge) {
                     "pass all=true to fire them too, or dry_run=true to fire none";
         }
 
-        return @{
+        // What a handler will read, since this call gives it nothing. Firing a
+        // target/action by hand carries no touch: the recognizer's state stays
+        // Possible and its location is still the last real one. Reported so a
+        // reply that looks right can be checked against where the app will
+        // think the finger was.
+        NSMutableArray *recognizers = [NSMutableArray new];
+        for (UIGestureRecognizer *recognizer in responder.gestureRecognizers) {
+            if (!recognizer.isEnabled) {
+                continue;
+            }
+            CGPoint last = [recognizer locationInView:nil];
+            [recognizers addObject:@{
+                @"recognizer": NSStringFromClass(recognizer.class),
+                @"attachedTo": FLEXBridgeAddress(recognizer.view) ?: NSNull.null,
+                @"attachedToClass": recognizer.view
+                    ? NSStringFromClass(recognizer.view.class) : NSNull.null,
+                @"lastTouchInWindow": @{ @"x": @(last.x), @"y": @(last.y) },
+                @"state": @(recognizer.state)
+            }];
+        }
+
+        NSMutableDictionary *reply = [@{
             @"hitView": FLEXBridgeAddress(view),
             @"hitViewClass": NSStringFromClass(view.class),
             @"actionTarget": FLEXBridgeAddress(responder) ?: NSNull.null,
+            @"actionTargetClass": NSStringFromClass(responder.class),
             @"fired": fired,
             @"candidates": candidates,
+            @"recognizers": recognizers,
             @"note": note
-        };
+        } mutableCopy];
+
+        // The quiet wrong answer: a recognizer on a shared ancestor works out
+        // what was tapped from the touch location, and the location it reads is
+        // the last real touch. Read off a tab bar, where tapping Notifications
+        // by address switched to Marketplace twice and the reply looked right
+        // both times, because it echoes the address that was asked for.
+        if (responder != view && responder.gestureRecognizers.count) {
+            // Beside hitView rather than inside `recognizers`, so one read says
+            // the recognizer is shared: that is what the reader needs first.
+            reply[@"recognizerOwner"] = [NSString stringWithFormat:@"<%@: %@>",
+                                         NSStringFromClass(responder.class),
+                                         FLEXBridgeAddress(responder)];
+        }
+        if (fired.count && responder != view) {
+            reply[@"warning"] = @"the action fired belongs to a recognizer on an "
+                "ancestor, not on the view you named, and firing a target/action by "
+                "hand carries no touch: a handler that works out what was tapped from "
+                "the touch location reads the last real one instead, which `recognizers` "
+                "reports as lastTouchInWindow. On anything that shares one recognizer "
+                "between siblings, a tab bar above all, this acts on the wrong element "
+                "while looking correct. Check lastTouchInWindow against the frame you "
+                "meant, and prefer the app's own method through call_method";
+        }
+        return reply;
     }];
 
     FLEX_CMD("visibility") {
